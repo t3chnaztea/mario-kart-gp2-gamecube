@@ -11,7 +11,8 @@ Read `README.md`, `docs/architecture.md`, then `docs/research.md`. Local operato
 ## Hard rules
 
 - **No game data in git.** Nothing from the image is committed: no `main.dol`, no disassembly dumps, no extracted files, no screenshots of game art, no save data. `private/`, `build/`, `dist/` and `refs/` are ignored. Patch tables hold addresses and values only.
-- **Source-only publication.** The owner authorized public source publication on 2026-12-05. Never publish game images, binaries, captures, save data or private operator notes. Do not create releases, issues or other posts without a separate request.
+- **Publication.** The owner authorized public source publication on 2026-12-05. The browser patcher may bundle code compiled from this repository's shim and loader. Never publish game images, game binaries, captures, save data or private operator notes. Do not create releases, issues or other posts without a separate request.
+- **Public text review.** The owner approves exact README text, website copy, repository metadata and commit subjects before publication. Use first person, contractions and plain words. No em dashes, slogans, emoji, personal identity or tool attribution.
 - **No GitHub Actions.** Tests run locally.
 - **Git identity** is the TECH NASTY pseudonym, set in this repository's local config. No `Co-Authored-By` and no session trailers on commits. Commit only when requested or explicitly authorized in local session instructions.
 - **`private/GGPE02.iso` is read-only.** Never write to it. Modified copies go in `build/` or `dist/`.

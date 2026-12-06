@@ -1,72 +1,45 @@
+<p align="center">
+  <img src="docs/media/banner.svg" alt="Mario Kart Arcade GP 2 for GameCube. Unofficial fan port. Single player. GameCube hardware untested." width="100%">
+</p>
+
 # Mario Kart Arcade GP 2 for GameCube
 
-An experimental port of the USA build of Mario Kart Arcade GP 2 to a retail
-GameCube. A patcher adds a small PowerPC shim to the original executable. The
-shim replaces the Triforce media board, baseboard, JVS controls and backup RAM.
+![Dolphin 24 MiB: 3 races passed](https://img.shields.io/badge/Dolphin_24_MiB-3_races_passed-2ea44f)
+![GameCube: hardware untested](https://img.shields.io/badge/GameCube-hardware_untested-d29922)
+![Players: 1](https://img.shields.io/badge/players-1-8064b8)
+[![License: GPLv2](https://img.shields.io/badge/license-GPLv2-5865a8)](LICENSE)
 
-**Hardware testing is pending.** The current build passes automated races in
-Dolphin's retail GameCube mode at 24 MiB. This is source code for an experimental
-hardware-test candidate, not a confirmed GameCube release.
+I want the arcade Mario Kart on a GameCube, with a normal controller. The arcade
+machine already uses GameCube hardware, but it also expects two extra boards.
+I'm replacing those boards in software. The original game still does the racing.
 
-No game image, executable, art, audio, BIOS, save data or captured game footage
-is included. You must supply your own supported dump. Generated images and test
-evidence stay in ignored folders. No playable image is provided.
+> [!NOTE]
+> **Status:** three consecutive three-lap races passed in Dolphin at 24 MiB.
+> I haven't run this build on a GameCube yet. It's single-player only.
 
-## Current status
+[**Build it from your own USA dump**](#build-your-disc) · [Controls](#controls) · [Hardware test](#try-it-on-a-gamecube) · [What I've tested](#what-ive-tested)
 
-Verified on 2026-12-05 with Dolphin 2609b:
+## What's working
 
-| Check | Result |
-|---|---|
-| Retail GameCube mode, 24 MiB, no Triforce devices | Pass |
-| Three consecutive three-lap player races | Pass |
-| Lowest free heap payload across those races | 1,363,328 bytes; zero failed allocations |
-| Fourth port run and unchanged native Triforce comparison | Both finish three laps with the same feedback-controller logic |
-| Attract sound with an idle controller | Pass; first attract loop is intentionally muted |
-| Full service menu, options and controller input | Pass |
-| CPU-exception and unsupported-board-command panels | Forced faults pass; register/log snapshots and screenshots inspected |
-| Cold BSS initialization and warm restart | Pass; backup RAM survives the warm restart |
-| Two compiler builds and two complete images | Byte-identical |
-| A race on a retail GameCube | **Not yet tested** |
+- **A normal GameCube pad.** Stick to steer, R for gas, L for brake and A for items.
+- **Free play.** You don't need coins to start a race.
+- **Sound and service menus.** The first attract loop is muted in the original game too. Give it about four minutes.
+- **A fault screen you can photograph.** It shows the CPU registers and the last 20 log lines.
+- **The 24 MiB memory limit.** The three race runs kept at least 1,363,328 bytes free. No allocation failed.
+- **Repeatable builds.** Two compiler runs and two complete disc builds produced identical bytes.
 
-The accepted comparison uses the same feedback-controller program on each
-build. It follows each run's observed kart position through normal controller
-inputs. Command values can differ. Menu checkpoints, cup, round and three-lap
-completion must match. Exact fixed-input replay is a diagnostic, not an
-acceptance criterion. Neither race runner writes kart position, physics, laps
-or game code. The shim's matrix lookup can refresh a cached render transform.
+## Build your disc
 
-The validated candidate's SHA-256 is:
+You'll need your own USA dump, Python 3.11+, Docker, git and Dolphin 2609b for the
+emulator tests. My build tools run on macOS with Apple silicon. There's no
+browser patcher or downloadable game image here.
 
-```text
-abce4165b54e8e9c7ee7f8d509f2ea348fcbe1dc41d1c5d90a381b9036d4311d
-```
+The supported input is 503,316,480 bytes with MD5
+`70f261a2f10d00c7d77b4fd13307843a`. It's the USA build dated February 7, 2007,
+02:47:24, with `GGPE02` in the disc header. The Japanese build has different
+addresses and won't work with these patches.
 
-The generated image is 508,622,464 bytes. Source hashes and build provenance are
-recorded in its manifest. Test captures remain local and are not bundled here.
-
-## Supported input
-
-Only the USA build with these properties is supported:
-
-| Property | Value |
-|---|---|
-| Local input path | `private/GGPE02.iso` |
-| Input bytes | 503,316,480 |
-| Input MD5 | `70f261a2f10d00c7d77b4fd13307843a` |
-| Build timestamp | USA, February 7, 2007, 02:47:24 |
-| Header ID | `GGPE02` |
-
-The Japanese build uses different addresses. The patcher verifies the input
-hash and the original word at every patch site. The source image is read-only.
-
-## Build
-
-The current tooling targets macOS on Apple silicon with Python 3.11+, Docker,
-git and Dolphin 2609b. Python scripts use the standard library. The devkitPPC
-container is pinned by digest in [sources.lock.json](sources.lock.json).
-
-From the repository root:
+Put your dump at `private/GGPE02.iso`. From the repository folder:
 
 ```sh
 python3 tools/inspect_image.py
@@ -75,95 +48,115 @@ python3 tools/patch.py
 bash tests/run.sh --quick
 ```
 
-Place your own supported image at `private/GGPE02.iso` before inspecting or
-patching it. The patcher writes `dist/gp2-gc.iso` and a `.manifest.json` sidecar.
-It rejects stale compiler inputs or changed compiled bytes.
+Your new image is `dist/gp2-gc.iso`, with a `.manifest.json` build record.
+The patcher checks your dump and the original instruction at each patch site.
+Your source image stays untouched. [Setup details](docs/setup.md).
 
-The Docker build uses tar pipes. It does not need a bind mount of the checkout.
-See [setup](docs/setup.md) for details. Pinned reference checkouts can be restored
-with `bash tools/fetch-refs.sh`; these are for research and stay outside Git.
+## Try it on a GameCube
 
-## Tests
+My first target is a DOL-001 with CubeODE V1.2, Swiss r2092, GCVideo HDMI and a
+standard controller in port 1. I haven't tested that setup yet.
 
-```sh
-# Local unit tests. These do not establish a complete emulator gate.
-bash tests/run.sh --quick
+1. Build your image and verify its checksum.
+2. Copy the uncompressed ISO to your ODE card. Keep the card's existing folders and settings.
+3. In Swiss, select the image. At its banner, **hold L and press A for Clean Boot**.
+4. Let the game reach attract mode. Use **R** to confirm the mode, character, kart, cup and round.
+5. Finish a race. Check the controls, sound and results screen.
 
-# Three retail races, a synchronous port recording, the unchanged native
-# comparison and the shared-controller-policy auditor. Runs can take an hour.
-bash tests/run.sh
+I've checked Clean Boot's ODE path in the r2092 source. It still needs a console
+test. [Full hardware test sheet](docs/hardware-test.md).
 
-# Separate diagnostic image. Never use this as the hardware candidate.
-python3 tools/patch.py --di-selftest
-python3 tools/run_port.py --name di-check --image build/gp2-di-selftest.iso \
-  --poison-bss --seconds 120 \
-  --expect 'PASS: isolated retail DI integration test at 24 MiB'
+If you test it, include the console model, ODE, Swiss version, video connection
+and image SHA-256. If the fault panel appears, photograph the whole screen.
 
-# Forced fault images, separate from the normal image.
-python3 tools/patch.py --fault-test cpu
-python3 tools/run_port.py --name fault-cpu --image build/gp2-fault-cpu.iso \
-  --expect-fault cpu --seconds 120
-python3 tools/patch.py --fault-test board
-python3 tools/run_port.py --name fault-board --image build/gp2-fault-board.iso \
-  --expect-fault board --seconds 120
-```
+## Controls
 
-Use a new capture name each time. The bounded runners stop their own Dolphin
-processes. Each run has an isolated user profile with analytics disabled.
-Patched-image tests always use retail GameCube mode and 24 MiB.
-
-`tools/verify_hardware.py` audits the development hardware-test package against
-its local evidence. It expects the named service-menu, audio, diagnostic and
-visual-review records used during preparation. A fresh clone does not contain
-those private captures. It will fail until the required evidence exists.
-See [capture details](docs/g0.md) and [architecture](docs/architecture.md).
-
-## Hardware test
-
-The initial target is a DOL-001 with CubeODE V1.2, Swiss r2092, GCVideo HDMI and
-a standard controller in port 1. Use **L+A Clean Boot** from Swiss's game banner,
-or set **Prefer Clean Boot = Yes** for this title. The audited path maps the ISO
-on the ODE and resets before installing Swiss's resident patches.
-
-Follow the [hardware test sheet](docs/hardware-test.md). Hardware boot, sound,
-controls and a complete race remain unverified until reported from the console.
-Do not infer a hardware result from Dolphin.
-
-| Controller | Function |
-|---|---|
-| Stick left/right | Steering |
-| R trigger | Gas; confirm player-menu selections |
-| L trigger | Brake |
+| GameCube | Action |
+| --- | --- |
+| Stick left/right | Steer |
+| R | Gas; confirm player-menu selections |
+| L | Brake |
 | A | Item |
 | B | Cancel |
 | Start | Arcade Start |
-| Y | Coin input; free play makes coins optional |
-| Z held for two seconds from attract | Request test menu through a warm restart |
-| X in the test menu | Service/select; Z enters |
+| Y | Coin input; optional in free play |
+| Hold Z for two seconds from attract | Open the test menu through a warm restart |
+| X in the test menu | Select; Z enters |
 
-Backup RAM is held in memory. Persistent card saves, camera, cabinet link,
-other regions and broad course/character coverage are outside this first test.
+## What I've tested
 
-## Layout
+These are local results from Dolphin 2609b on December 5, 2026.
 
-| Path | Purpose |
-|---|---|
-| `shim/` | Freestanding PowerPC source, entry loader and linker script |
-| `patches/` | Original-word-guarded addresses and replacement words |
-| `tools/` | Image verification, builder, emulator runners and acceptance checks |
-| `tests/` | Synthetic-data unit tests and local emulator acceptance entry point |
-| `docs/` | Architecture, research, setup and hardware procedure |
-| `sources.lock.json` | Pinned toolchain and reference versions |
-| `private/`, `build/`, `dist/`, `refs/` | Local inputs, outputs and references; never committed |
+| Check | Result |
+| --- | --- |
+| Three consecutive player races in retail GameCube mode at 24 MiB | Three laps and a captured results screen in every run |
+| Lowest free heap payload across those races | 1,363,328 bytes; zero failed allocations |
+| Fourth port run and unchanged native Triforce game | Both finished three laps with the same controller program |
+| Attract sound with an idle controller | Passed |
+| Full service menu, options and controller input | Passed |
+| Forced CPU exception and unsupported board command | Readable fault panels; saved registers and 20 log lines checked |
+| Cold memory initialization and warm restart | Passed; backup RAM survives the warm restart |
+| Two compiler builds and two complete images | Byte-identical |
+| Local unit tests | 23 passed |
+| Retail GameCube | Not tested yet |
 
-## Credits and license
+I compare the original and port with the same controller program. It steers
+from each run's observed kart position through normal pad inputs. Menu
+checkpoints, cup, round and three-lap completion have to match. Fixed-input
+replay diverged even on the same image. Neither runner writes kart position,
+physics, laps or game code. [Comparison details](docs/architecture.md).
 
-The project is distributed under **GPL-2.0-only**. See [LICENSE](LICENSE) and
-[NOTICE](NOTICE). The board-emulation approach and game patches follow
-[Nintendont](https://github.com/FIX94/Nintendont), including work by crediar,
-FIX94 and its other contributors. Dolphin, the matching decompilation, OpenGP
-and Swiss provide the protocol, ABI and boot-path references listed in
-[sources.lock.json](sources.lock.json) and [research](docs/research.md).
+To run the race checks yourself:
 
-This project is independent of those projects and the game's rights holders.
-The software license does not grant rights to the game or its assets.
+```sh
+bash tests/run.sh
+```
+
+Allow about an hour. The runners use separate Dolphin profiles and stop their
+own processes. [Capture details](docs/g0.md) · [Diagnostic tests](docs/setup.md).
+
+<details>
+<summary>Tested build and evidence</summary>
+
+The tested image is 508,622,464 bytes. Its SHA-256 is:
+
+```text
+abce4165b54e8e9c7ee7f8d509f2ea348fcbe1dc41d1c5d90a381b9036d4311d
+```
+
+`tools/verify_hardware.py` checks the development package against its local test
+records. Those captures aren't published, so a fresh clone needs its own evidence.
+[Architecture](docs/architecture.md) · [Research](docs/research.md).
+
+</details>
+
+## What's still missing
+
+**Multiplayer.** The arcade game links separate cabinets. This build disables
+that link and reads one controller. A second pad won't add another player.
+Multiplayer would need the cabinet networking ported, with a separate GameCube
+for each player.
+
+**Persistent saves.** Backup RAM survives a warm restart, but it doesn't survive
+power-off. There's no magnetic card or memory-card save support yet.
+
+**Broader coverage.** I've tested the first cup's Yoshi Park 1 race. Other cups,
+characters and modes still need checks. Only the USA build is supported.
+
+## Credits and source
+
+crediar, FIX94 and the Nintendont contributors worked out the board emulation
+and game patches that make this possible. I'm moving that approach onto the
+GameCube's own CPU. [Nintendont](https://github.com/FIX94/Nintendont).
+
+I use [Dolphin](https://github.com/dolphin-emu/dolphin) for emulator tests and
+board-protocol references, [OpenGP](https://github.com/OpenGP-dev/OpenGP) for USA
+symbols and protocol notes, and the [matching decompilation](https://github.com/naari3/mkgp2-decomp)
+for function names and layouts. [Swiss](https://github.com/emukidid/swiss-gc)
+provides the ODE boot-path reference. Pinned toolchain and reference versions are in
+[sources.lock.json](sources.lock.json).
+
+The source is GPL-2.0-only. [License](LICENSE) · [Upstream notices](NOTICE).
+There's no game, BIOS, art, audio, save data or disc image in this repository.
+You'll need your own dump. This is an unofficial fan project with no Nintendo
+or Namco affiliation.

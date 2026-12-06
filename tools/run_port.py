@@ -1,0 +1,540 @@
+#!/usr/bin/env python3
+"""Run a bounded retail-24-MiB port test without allocation tracing or frame recording."""
+import argparse
+import array
+import hashlib
+import json
+import math
+import os
+import re
+from pathlib import Path
+import subprocess
+import struct
+import socket
+import tempfile
+import time
+import wave
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def analog_byte(target):
+    """Nearest 8-bit pad value under Dolphin's LSB-extension rule."""
+    return min(range(256), key=lambda v: (abs(((v << 8) | (255 if v & 1 else 0)) - target), abs(v - 128)))
+
+
+def drive_commands(data, last_wait):
+    """Track-following controller inputs from read-only game telemetry."""
+    observations = {}
+    for line in data.splitlines()[-40:]:
+        if 'DRIVE: ' in line or 'AXIS: ' in line:
+            fields = dict(re.findall(r'(\w+)=([0-9a-f]+)', line.split('OSREPORT]:')[-1]))
+            if 'w' not in fields:
+                continue
+            observations.setdefault(int(fields['w']), {}).update(fields)
+    complete = [w for w, f in observations.items() if w > last_wait and all(
+        k in f for k in ('x', 'z', 'tx', 'tz', 'm00', 'm02', 'm20', 'm22'))]
+    if not complete:
+        return None
+    w = max(complete)
+    fields = observations[w]
+    def value(name):
+        result = struct.unpack('>f', bytes.fromhex(fields[name]))[0]
+        if not math.isfinite(result):
+            raise RuntimeError('non-finite driving telemetry')
+        return result
+    dx, dz = -(value('tx') - value('x')), value('tz') - value('z')
+    local_x = value('m00') * dx + value('m02') * dz
+    local_z = value('m20') * dx + value('m22') * dz
+    steer = max(-1.0, min(1.0, math.degrees(math.atan2(local_x, local_z)) / 13.0))
+    gas = 1.0 - 0.5 * abs(steer)
+    # clInputJAMMA.cpp: center32767/range20480; pedal center2048/range16384.
+    axis = (analog_byte(32767 + steer * 20480) - 128) / 254 + 0.5
+    trigger = analog_byte(2048 + gas * 16384) / 255
+    lap = int(fields['lap'])
+    if lap >= 0x80000000:
+        lap -= 0x100000000  # PathEntry.lap starts at -1 before the start line.
+    return {'frame': w, 'lap': lap, 'node': int(fields['node']),
+            'goal': int(fields['goal']), 'steer': steer, 'gas': gas,
+            'commands': ['RELEASE R', f'SET MAIN {axis:.6f} 0.5', f'SET R {trigger:.6f}']}
+
+
+def snapshot_audio(user, output):
+    """Finalize a copied live WAV header; preserve every captured PCM byte."""
+    evidence = []
+    for source in (user / 'Dump/Audio').glob('*.wav'):
+        with source.open('rb') as stream:
+            raw = stream.read(source.stat().st_size)
+        if raw[:4] != b'RIFF' or raw[8:12] != b'WAVE':
+            raise RuntimeError('audio dump is not RIFF/WAVE')
+        cursor = 12
+        while cursor + 8 <= len(raw) and raw[cursor:cursor + 4] != b'data':
+            cursor += 8 + struct.unpack_from('<I', raw, cursor + 4)[0]
+            cursor += cursor & 1
+        if cursor + 8 > len(raw):
+            raise RuntimeError('audio dump has no PCM data chunk')
+        fixed = bytearray(raw)
+        struct.pack_into('<I', fixed, 4, len(fixed) - 8)
+        struct.pack_into('<I', fixed, cursor + 4, len(fixed) - cursor - 8)
+        target = output / ('attract-' + source.name)
+        target.write_bytes(fixed)
+        with wave.open(str(target)) as audio:
+            if audio.getsampwidth() != 2:
+                raise RuntimeError('expected 16-bit Dolphin PCM')
+            samples = array.array('h', audio.readframes(audio.getnframes()))
+            evidence.append({'source': str(source.relative_to(output)), 'copy': target.name,
+                             'source_prefix_sha256': hashlib.sha256(raw).hexdigest(),
+                             'copy_sha256': hashlib.sha256(fixed).hexdigest(),
+                             'header_change': 'RIFF and data lengths finalized for captured prefix only',
+                             'frames': audio.getnframes(), 'rate': audio.getframerate(),
+                             'peak': max(map(abs, samples), default=0),
+                             'nonzero_samples': sum(x != 0 for x in samples)})
+    (output / 'audio-snapshot.json').write_text(json.dumps(evidence, indent=2) + '\n')
+    return any('dspdump' in e['copy'] and e['nonzero_samples'] > 10000 for e in evidence)
+
+
+def poison_bss(remote, layout, deadline, process):
+    """Prove the entry loader clears nonzero RAM before starting the game."""
+    def stopped_at(address):
+        remote.send('c')
+        while process.poll() is None and time.monotonic() < deadline:
+            try:
+                stop = remote.receive()
+                break
+            except socket.timeout:
+                continue
+        else:
+            raise RuntimeError('entry-loader breakpoint timed out')
+        if not stop.startswith(('T', 'S')) or int(remote.query('p40'), 16) != address:
+            raise RuntimeError('entry-loader stopped at an unexpected instruction')
+
+    start = 0x81760000 + layout['data_bytes']
+    size = layout['bss_bytes']
+    if not size or size > 0x40000:
+        raise RuntimeError('invalid BSS poison range')
+    first, last = layout['shim_bss_begin'], layout['shim_load_ready']
+    remote.query('?')
+    if remote.query(f'Z0,{first:x},4') != 'OK':
+        raise RuntimeError('could not arm entry-loader breakpoint')
+    stopped_at(first)
+    for offset in range(0, size, 1024):
+        length = min(1024, size - offset)
+        address = start + offset
+        if remote.query(f'M{address:x},{length:x}:' + 'a5' * length) != 'OK':
+            raise RuntimeError('could not poison shim BSS')
+        if remote.read(address, length) != b'\xa5' * length:
+            raise RuntimeError('BSS poison write did not take effect')
+    remote.query(f'z0,{first:x},4')
+    if remote.query(f'Z0,{last:x},4') != 'OK':
+        raise RuntimeError('could not arm loader-completion breakpoint')
+    stopped_at(last)
+    for offset in range(0, size, 1024):
+        length = min(1024, size - offset)
+        if remote.read(start + offset, length) != bytes(length):
+            raise RuntimeError('entry loader left nonzero shim BSS')
+    remote.query(f'z0,{last:x},4')
+    remote.send('c')
+    return {'passed': True, 'address': hex(start), 'bytes': size,
+            'before': 'all 0xA5, verified through debugger',
+            'after': 'all zero after loader stores and cache flush, verified through debugger'}
+
+
+def snapshot_backup(remote, layout, output):
+    """Read the emulator's RAM backup for an original-image reference profile."""
+    address = layout['backup_address']
+    if not 0x81760000 <= address <= 0x81760000 + layout['runtime_bytes'] - 0x10000:
+        raise RuntimeError('backup snapshot lies outside the shim')
+    # Stop at the native VI tail reached through our trampoline. This gives
+    # a stable stopped CPU context; asynchronous Ctrl-C reads failed in the
+    # captured attempts, so use the normal breakpoint path proven by BSS tests.
+    breakpoint = 0x8025e944
+    if remote.query(f'Z0,{breakpoint:x},4') != 'OK':
+        raise RuntimeError('could not arm operator-backup snapshot breakpoint')
+    stopped = remote.receive()
+    if not stopped.startswith(('T', 'S')):
+        raise RuntimeError('debugger did not stop for backup snapshot')
+    data = b''.join(remote.read(address + i, 1024) for i in range(0, 0x10000, 1024))
+    (output / 'backup-ram.bin').write_bytes(data)
+    (output / 'backup-snapshot.json').write_text(json.dumps(
+        {'address': hex(address), 'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(),
+         'source': 'emulated EXI backup after full startup; operator settings only'}, indent=2) + '\n')
+    remote.query(f'z0,{breakpoint:x},4')
+    remote.send('c')
+    return True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--name', required=True)
+    parser.add_argument('--seconds', type=int, default=30)
+    parser.add_argument('--image', type=Path, default=ROOT / 'dist/gp2-gc.iso')
+    parser.add_argument('--poison-bss', action='store_true', help='verify loader zeroing against nonzero emulated RAM')
+    parser.add_argument('--pipe', action='store_true', help='map a retail controller to user/Pipes/port')
+    parser.add_argument('--script', type=Path, help='JSON list of {seconds, command} pipe events')
+    parser.add_argument('--dump-audio', action='store_true')
+    parser.add_argument('--snapshot-audio-at', type=float, help='save a live PCM prefix before a warm restart')
+    parser.add_argument('--video-backend', choices=('Metal', 'Null'), help='Null is for CPU/audio checks only')
+    parser.add_argument('--drive', action='store_true', help='drive through the normal controller from read-only track telemetry')
+    parser.add_argument('--backup-snapshot', action='store_true', help='export RAM operator settings for the unpatched reference')
+    parser.add_argument('--menus', action='store_true', help='pulse gas to confirm default menu choices after attract starts')
+    parser.add_argument('--menu-coin', action='store_true', help='send one virtual coin before menu pulses for reference parity')
+    parser.add_argument('--finish-race', action='store_true', help='require three laps, a goal and a captured results screen, then exit')
+    parser.add_argument('--expect', action='append', default=[], help='required log substring; repeat as needed')
+    parser.add_argument('--expect-fault', choices=('cpu', 'board'), help='verify and capture an intentional terminal panel')
+    args = parser.parse_args()
+    if args.expect_fault:
+        args.pipe = True
+    if args.finish_race:
+        args.drive = True
+    if args.script or args.drive or args.menus:
+        args.pipe = True
+    if args.menu_coin and not args.menus:
+        parser.error('--menu-coin requires --menus')
+    if args.snapshot_audio_at is not None:
+        args.dump_audio = True
+        if args.snapshot_audio_at <= 0 or args.snapshot_audio_at >= args.seconds:
+            parser.error('audio snapshot must fall within the run')
+    events = json.loads(args.script.read_text()) if args.script else []
+    if any(not isinstance(e['seconds'], (int, float)) or e['seconds'] < 0 or
+           not isinstance(e['command'], str) or '\n' in e['command'] for e in events):
+        parser.error('invalid pipe script event')
+    events.sort(key=lambda e: e['seconds'])
+    if Path(args.name).name != args.name or args.name in ('.', '..') or args.seconds <= 0:
+        parser.error('use a single directory name and positive timeout')
+    output = ROOT / 'build/evidence/port' / args.name
+    output.mkdir(parents=True, exist_ok=False)
+    user = output / 'user'
+    config = user / 'Config'
+    config.mkdir(parents=True)
+    (config / 'Dolphin.ini').write_text('[Analytics]\nEnabled = False\nPermissionAsked = True\n')
+    pipe_fd = None
+    if args.pipe:
+        pipe = user / 'Pipes/port'
+        pipe.parent.mkdir()
+        os.mkfifo(pipe)
+        mappings = {f'Buttons/{b}': f'Button {b.upper()}' for b in ('A', 'B', 'X', 'Y', 'Z', 'Start')}
+        mappings.update({'Triggers/L': 'Button L', 'Triggers/R': 'Button R',
+                         'Triggers/L-Analog': 'Axis L +', 'Triggers/R-Analog': 'Axis R +',
+                         'Main Stick/Left': 'Axis MAIN X -', 'Main Stick/Right': 'Axis MAIN X +',
+                         'Main Stick/Up': 'Axis MAIN Y +', 'Main Stick/Down': 'Axis MAIN Y -'})
+        (config / 'GCPadNew.ini').write_text('[GCPad1]\nDevice = Pipe/0/port\n' +
+            ''.join(f'{k} = `{v}`\n' for k, v in mappings.items()))
+        # Pinned Dolphin HotkeyManager.cpp: General/Take Screenshot.
+        # This virtual button is not mapped to any game control.
+        (config / 'Hotkeys.ini').write_text(
+            '[Hotkeys]\nDevice = Pipe/0/port\nGeneral/Take Screenshot = `Button D_UP`\n')
+        (output / 'script.json').write_text(json.dumps(events, indent=2) + '\n')
+    (config / 'Logger.ini').write_text(
+        '[Options]\nWriteToFile = True\nWriteToConsole = False\nVerbosity = ' + ('5' if args.expect_fault else '4') + '\n'
+        '[Logs]\nBOOT = True\nCORE = True\nMI = True\nOSREPORT = True\nOSREPORT_HLE = True\n' +
+        ('VIDEOINTERFACE = True\nVIDEO = True\n' if args.expect_fault else ''))
+    command = ['/Applications/Dolphin.app/Contents/MacOS/Dolphin', '-u', str(user),
+               '-b', '-e', str(args.image.resolve())]
+    if args.expect_fault:
+        # Present.cpp skips frame dumping for duplicate XFBs. A CPU fault
+        # panel is static, so keep presenting it for the screenshot request.
+        command.extend(['-C', 'Graphics.Hacks.SkipDuplicateXFBs=False', '-C', 'Graphics.Hacks.ImmediateXFBEnable=False',
+                        '-C', 'Graphics.Hacks.XFBToTextureEnable=False',
+                        '-C', 'Graphics.Hacks.DeferEFBCopies=False'])
+    if args.video_backend:
+        command.extend(['-v', args.video_backend])
+    settings = {'Core.SIDevice0': '6', 'Core.SerialPort1': '255', 'Core.SlotA': '255',
+                'Core.SlotB': '255', 'Core.MMU': 'True', 'Core.RAMOverrideEnable': 'True',
+                'Core.MEM1Size': '25165824', 'Core.EnableCheats': 'False',
+                'Interface.UsePanicHandlers': 'False', 'Interface.ConfirmStop': 'False'}
+    settings['Input.BackgroundInput'] = 'True'
+    settings['General.HotkeysRequireFocus'] = 'False'
+    if args.dump_audio:
+        settings['DSP.DumpAudio'] = 'True'
+    for key, value in settings.items():
+        command.extend(['-C', f'Dolphin.{key}={value}'])
+    required = ['(GGPE02)', 'gp2-gc ', 'Memory 24 MB',
+                'Arena : 0x806ecbe0 - 0x81760000'] + args.expect
+    (output / 'command.json').write_text(json.dumps(command, indent=2) + '\n')
+    logfile = user / 'Logs/dolphin.log'
+    data = ''
+    remote = None
+    debug_error = None
+    debug_result = None
+    audio_result = None
+    backup_result = False
+    backup_resumed_at = None
+    last_drive_wait = 0
+    driving = []
+    menu_started = False
+    menu_next = 0.0
+    menu_release = None
+    race_goal = None
+    result_state = None
+    result_ready_at = None
+    result_capture_at = None
+    result_screenshot = None
+    screenshot_log_end = None
+    post_capture_heap = False
+    fault_ready_at = None
+    fault_screenshot = None
+    fault_dumped = False
+    fault_symbols = {}
+    with tempfile.TemporaryDirectory(prefix='gp2-port-') as temporary, (output / 'console.log').open('w') as console:
+        if args.poison_bss or args.backup_snapshot or args.expect_fault:
+            command.extend(['-C', 'Dolphin.Interface.DebugModeEnabled=True',
+                            '-C', f'Dolphin.General.GDBSocket={temporary}/debug.sock'])
+            (output / 'command.json').write_text(json.dumps(command, indent=2) + '\n')
+        process = subprocess.Popen(command, stdout=console, stderr=subprocess.STDOUT)
+        began = time.monotonic()
+        deadline = began + args.seconds
+        sent = []
+        try:
+            if args.poison_bss or args.backup_snapshot or args.expect_fault:
+                from dolphin_g0 import Remote
+                layout = json.loads(args.image.with_suffix('.manifest.json').read_text())['compiler_build']['layout']
+                remote = Remote(f'{temporary}/debug.sock', deadline, process)
+                if args.poison_bss:
+                    debug_result = poison_bss(remote, layout, deadline, process)
+                else:
+                    remote.query('?')
+                    if args.expect_fault:
+                        fault_symbols = {p[2]: int(p[0], 16) for line in (ROOT / 'build/shim/shim.symbols').read_text().splitlines()
+                                         if len(p := line.split()) == 3}
+                        address = fault_symbols['shim_panel_stopped']
+                        if remote.query(f'Z0,{address:x},4') != 'OK':
+                            raise RuntimeError('could not arm terminal panel breakpoint')
+                    remote.send('c')
+            while process.poll() is None and time.monotonic() < deadline:
+                if args.snapshot_audio_at is not None and audio_result is None and time.monotonic() - began >= args.snapshot_audio_at:
+                    audio_result = snapshot_audio(user, output)
+                if args.pipe and pipe_fd is None:
+                    try:
+                        pipe_fd = os.open(pipe, os.O_WRONLY | os.O_NONBLOCK)
+                    except OSError as exc:
+                        if exc.errno != 6:  # ENXIO: Dolphin has not opened its reader yet.
+                            raise
+                while pipe_fd is not None and events and time.monotonic() - began >= events[0]['seconds']:
+                    event = events.pop(0)
+                    os.write(pipe_fd, (event['command'] + '\n').encode())
+                    sent.append({'seconds': time.monotonic() - began, 'command': event['command']})
+                if logfile.exists():
+                    data = logfile.read_text(errors='replace')
+                    if args.backup_snapshot and not backup_result and re.search(r'RUN: .* state=4 ', data):
+                        backup_result = snapshot_backup(remote, layout, output)
+                        backup_resumed_at = time.monotonic()
+                    states = re.findall(r'RUN: wait=(\d+) state=(\d+)', data[-65536:])
+                    frame, state = map(int, states[-1]) if states else (0, 0)
+                    now = time.monotonic()
+                    if args.menus and pipe_fd is not None:
+                        if menu_release is not None and now >= menu_release[0]:
+                            cmd = 'RELEASE ' + menu_release[1]
+                            os.write(pipe_fd, (cmd + '\n').encode())
+                            sent.append({'seconds': now - began, 'frame': frame, 'state': state, 'command': cmd})
+                            menu_release = None
+                        if not menu_started and state == 4:
+                            menu_started = True
+                            if args.menu_coin:
+                                os.write(pipe_fd, b'PRESS Y\n')
+                                sent.append({'seconds': now - began, 'frame': frame, 'state': state, 'command': 'PRESS Y'})
+                                menu_release = (now + 0.25, 'Y')
+                                menu_next = now + 1
+                        if (menu_started and menu_release is None and now >= menu_next and
+                            state in {2,4,9,11,13,15,19,21,27,37} and not last_drive_wait):
+                            os.write(pipe_fd, b'PRESS R\n')
+                            sent.append({'seconds': now - began, 'frame': frame, 'state': state, 'command': 'PRESS R'})
+                            menu_release = (now + 0.25, 'R')
+                            menu_next = now + 2
+                    if args.drive and pipe_fd is not None:
+                        observation = drive_commands(data, last_drive_wait)
+                        if observation:
+                            last_drive_wait = observation['frame']
+                            if observation['goal'] and observation['lap'] >= 3:
+                                race_goal = observation
+                                observation['commands'] = ['RELEASE R', 'SET R 0', 'SET MAIN 0.5 0.5']
+                            for command_text in observation['commands']:
+                                os.write(pipe_fd, (command_text + '\n').encode())
+                                sent.append({'seconds': time.monotonic() - began,
+                                             'frame': last_drive_wait, 'command': command_text})
+                            driving.append(observation)
+                    # clResult keeps sync state45; 46/47 are not a reliable
+                    # results identifier. The guarded factory hook observes
+                    # the real result scene without changing its behavior.
+                    if args.finish_race and race_goal and 'RESULT: scene created ' in data:
+                        if result_ready_at is None:
+                            result_ready_at = now + 3.0
+                            result_state = state
+                        if now >= result_ready_at and result_capture_at is None:
+                            os.write(pipe_fd, b'PRESS D_UP\n')
+                            result_capture_at = now
+                        if result_capture_at is not None and now - result_capture_at >= 0.25:
+                            os.write(pipe_fd, b'RELEASE D_UP\n')
+                            captures = list((user / 'ScreenShots').rglob('*.png'))
+                            captures = [p for p in captures if p.stat().st_mtime >= time.time() - (now - result_capture_at) - 0.1]
+                            if captures and result_screenshot is None:
+                                result_screenshot = str(max(captures, key=lambda p: p.stat().st_mtime).relative_to(output))
+                                screenshot_log_end = len(data)
+                            # The exact counter lives in the shim. Require a
+                            # report after the saved results frame, so late
+                            # results allocations cannot fall outside evidence.
+                            if screenshot_log_end is not None and 'HEAP: ' in data[screenshot_log_end:]:
+                                post_capture_heap = True
+                                break
+                    if args.expect_fault and 'PANEL: ready ' in data:
+                        if not fault_dumped:
+                            stop = remote.receive()
+                            if not stop.startswith(('T', 'S')):
+                                raise RuntimeError('terminal panel breakpoint not reached')
+                            raw = b''.join(remote.read(0x81600000 + i, min(1024, 640 * 480 * 2 - i))
+                                           for i in range(0, 640 * 480 * 2, 1024))
+                            (output / 'framebuffer.yuyv').write_bytes(raw)
+                            registers = struct.unpack('>38I', remote.read(fault_symbols['shim_panel_registers'], 152))
+                            logs = remote.read(fault_symbols['saved_lines'], 20 * 128)
+                            (output / 'panel-memory.json').write_text(json.dumps(
+                                {'registers': [f'{v:08x}' for v in registers],
+                                 'logs': [logs[i:i+128].split(b'\0')[0].decode('ascii', errors='replace')
+                                          for i in range(0, len(logs), 128)],
+                                 'chroma_values': sorted(set(raw[1::2])),
+                                 'luma_values': sorted(set(raw[::2]))}, indent=2) + '\n')
+                            address = fault_symbols['shim_panel_stopped']
+                            remote.query(f'z0,{address:x},4')
+                            remote.send('c')
+                            fault_dumped = True
+                        if fault_ready_at is None:
+                            fault_ready_at = now
+                        if now - fault_ready_at >= 1 and fault_screenshot is None:
+                            os.write(pipe_fd, b'PRESS D_UP\n')
+                            fault_screenshot = ''
+                        if now - fault_ready_at >= 2:
+                            captures = [p for p in (user / 'ScreenShots').rglob('*.png')
+                                        if p.stat().st_mtime >= time.time() - (now - fault_ready_at) - 0.1]
+                            if captures:
+                                os.write(pipe_fd, b'RELEASE D_UP\n')
+                                fault_screenshot = str(max(captures, key=lambda p: p.stat().st_mtime).relative_to(output))
+                                break
+                        # CPU-only static screens emit no GX frame-end event.
+                        # FrameDumper.cpp flushes their pending readback on stop.
+                        if now - fault_ready_at >= 4:
+                            os.write(pipe_fd, b'RELEASE D_UP\n')
+                            break
+                    if (args.expect and not args.expect_fault and all(token in data for token in required) and
+                        (backup_resumed_at is None or time.monotonic() - backup_resumed_at >= 0.5)):
+                        break
+                time.sleep(0.1)
+        except (OSError, RuntimeError, EOFError) as exc:
+            debug_error = str(exc)
+            (output / 'runner-error.txt').write_text(debug_error + '\n')
+        finally:
+            if remote and process.poll() is None:
+                # Let Qt process the queued paused/running notifications before
+                # tearing down the presenter (RenderWidget.cpp:60,585).
+                try:
+                    remote.send('c')
+                    time.sleep(0.5)
+                except OSError:
+                    pass
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            if remote:
+                remote.sock.close()
+            if pipe_fd is not None:
+                os.close(pipe_fd)
+            if args.pipe:
+                (output / 'inputs.json').write_text(json.dumps(sent, indent=2) + '\n')
+            if args.drive:
+                (output / 'driving.json').write_text(json.dumps(driving, indent=2) + '\n')
+    if logfile.exists():
+        data = logfile.read_text(errors='replace')
+    (output / 'dolphin.log').write_text(data)
+    checks = {token: token in data for token in required}
+    with args.image.open('rb') as image:
+        image.seek(0x424)
+        fst_offset, fst_size = struct.unpack('>II', image.read(8))
+        image.seek(fst_offset)
+        fst = image.read(fst_size)
+    count = struct.unpack_from('>I', fst, 8)[0]
+    names = fst[count * 12:]
+    file_names = [names[struct.unpack_from('>I', fst, i * 12)[0] & 0xffffff:].split(b'\0')[0]
+                  for i in range(1, count) if fst[i * 12] == 0]
+    checks['retail volume metadata (boot.gc present, boot.id absent)'] = (
+        b'boot.gc' in file_names and b'boot.id' not in file_names)
+    checks['no unhandled command'] = 'UNHANDLED:' not in data or args.expect_fault == 'board'
+    checks['no SDK exception'] = 'Unhandled Exception' not in data or args.expect_fault == 'cpu'
+    checks['no reported test or allocation failure'] = 'FAIL:' not in data
+    checks['Dolphin exited cleanly'] = process.returncode == 0
+    checks['runner completed without error'] = debug_error is None
+    if args.expect_fault:
+        if fault_ready_at is not None:
+            captures = [p for p in (user / 'ScreenShots').rglob('*.png')
+                        if p.stat().st_mtime >= time.time() - (time.monotonic() - fault_ready_at) - 0.1]
+            if captures:
+                fault_screenshot = str(max(captures, key=lambda p: p.stat().st_mtime).relative_to(output))
+        panel = re.search(r'PANEL: ready cpu=(\d) pc=([0-9a-f]+) dar=([0-9a-f]+) logs=(\d+) retraces=(\d+)', data)
+        checks['expected terminal fault panel captured'] = bool(panel and fault_screenshot and
+            int(panel[1]) == (args.expect_fault == 'cpu') and int(panel[4]) == 20 and int(panel[5]) >= 2)
+        memory_path = output / 'panel-memory.json'
+        memory = json.loads(memory_path.read_text()) if memory_path.exists() else {}
+        regs = memory.get('registers', [])
+        saved = memory.get('logs', [])
+        checks['fault framebuffer preserves chroma and binary luma'] = (
+            memory.get('chroma_values') == [128] and memory.get('luma_values') == [16, 235])
+        checks['fault snapshot retains the last 20 complete log lines'] = (
+            len(saved) == 20 and (
+                saved == [f'FAULT TEST LOG {i:02d}' for i in range(7, 25)] + ['Unhandled Exception 2', '']
+                if args.expect_fault == 'cpu' else
+                saved == [f'FAULT TEST LOG {i:02d}' for i in range(6, 25)] +
+                         ['UNHANDLED: BB SI opcode value=0000007f']))
+        if args.expect_fault == 'cpu':
+            checks['CPU fault preserves saved register markers and actual fault PC'] = (
+                len(regs) == 38 and regs[14] == '14141414' and regs[15] == '15151515' and
+                regs[31] == '31313131' and int(regs[36], 16) == fault_symbols.get('shim_panel_test_fault_pc'))
+            checks['actual CPU DSI reached SDK fatal path'] = bool(panel and panel[3] == '90001234' and 'Unhandled Exception' in data)
+        else:
+            checks['board failure snapshot preserves command argument'] = len(regs) == 38 and regs[4] == '0000007f'
+            checks['actual unsupported SI command reached terminal panel'] = 'UNHANDLED: BB SI opcode value=0000007f' in data
+        (output / 'fault-panel.json').write_text(json.dumps(
+            {'kind': args.expect_fault, 'screenshot': fault_screenshot,
+             'panel': panel.groupdict() if panel else None,
+             'message': panel[0] if panel else None}, indent=2) + '\n')
+    if args.script:
+        checks['all scripted inputs sent'] = not events
+    if args.snapshot_audio_at is not None:
+        checks['captured attract audio contains nonzero DSP PCM'] = audio_result is True
+    if args.backup_snapshot:
+        checks['exported operator backup after full startup'] = backup_result
+    if args.finish_race:
+        minima = [int(v) for v in re.findall(r'HEAP: minimum=(\d+)', data)]
+        failed = [int(v) for v in re.findall(r'allocations=\d+ failures=(\d+)', data)]
+        race_checks = {'three-lap player goal observed': race_goal is not None,
+                       'results scene reached and captured': result_screenshot is not None,
+                       'heap checkpoint follows saved results frame': post_capture_heap,
+                       'heap low-water mark exceeds 256 KiB': bool(minima) and min(minima) > 256 * 1024,
+                       'zero failed allocations': bool(failed) and max(failed) == 0}
+        checks.update(race_checks)
+        (output / 'race-result.json').write_text(json.dumps(
+            {'passed': all(race_checks.values()), 'checks': race_checks, 'goal': race_goal,
+             'result_state': result_state, 'screenshot': result_screenshot,
+             'minimum_free_payload': min(minima) if minima else None,
+             'allocation_failures': max(failed) if failed else None}, indent=2) + '\n')
+    if args.poison_bss:
+        checks['loader cleared deliberately poisoned BSS'] = debug_result is not None and debug_error is None
+        (output / 'bss-initialization.json').write_text(json.dumps(
+            debug_result or {'passed': False, 'error': debug_error}, indent=2) + '\n')
+    from patch import digest
+    build = json.loads(args.image.with_suffix('.manifest.json').read_text())
+    actual_sha = digest(args.image)
+    checks['image matches build manifest'] = actual_sha == build['output_sha256']
+    (output / 'build-manifest.json').write_text(json.dumps(build, indent=2) + '\n')
+    result = {'checks': checks, 'passed': all(checks.values()), 'returncode': process.returncode,
+              'image_sha256': actual_sha, 'mode': 'retail GameCube, 24 MiB',
+              'runner_error': debug_error}
+    (output / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
+    for token, passed in checks.items():
+        print(('PASS: ' if passed else 'FAIL: ') + token)
+    print('PASS: requested port checkpoints in retail GameCube mode at 24 MiB' if result['passed'] else
+          'FAIL: port checkpoints; inspect ' + str(output / 'dolphin.log'))
+    return 0 if result['passed'] else 1
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

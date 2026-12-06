@@ -1,0 +1,8 @@
+# Diagnostic only. Never applied to the normal port image.
+[[patch]]
+space = "dol"
+address = 0x802D3A18
+original_word = 0x9421FF90
+new_word = 0x4948C828
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:16057"
+why = "Replace HSD_InitComponent only in an isolated test image; verify native game-file DMA and media replies before JVS is available."

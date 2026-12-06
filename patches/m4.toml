@@ -1,0 +1,144 @@
+
+[[patch]]
+space = "dol"
+address = 0x8008ea58
+original_word = 0x4e800020
+new_word = 0x496d1da8
+source = "refs/mkgp2-decomp/src/game/OSAlloc_Game.c:269; refs/OpenGP/games/mkgp2/config/symbols.txt:9871; validated G0 return registers"
+why = "Measure exact free payload after each successful allocation without UART spam."
+
+[[patch]]
+space = "dol"
+address = 0x8008e9a4
+original_word = 0x4e800020
+new_word = 0x496d1e9c
+source = "refs/mkgp2-decomp/src/game/OSAlloc_Game.c:269; refs/OpenGP/games/mkgp2/config/symbols.txt:9871; validated G0 return registers"
+why = "Record failed game allocations while preserving the null return."
+
+[[patch]]
+space = "dol"
+address = 0x8025e940
+original_word = 0x7c0802a6
+new_word = 0x49501f40
+source = "refs/mkgp2-decomp/src/dolphin/vi/vi.c:454; refs/OpenGP/games/mkgp2/config/symbols.txt:14310"
+why = "Report sparse scene/race checkpoints and heap low-water mark after native retraces."
+
+[[patch]]
+space = "dol"
+address = 0x801c1074
+original_word = 0xd03f0010
+new_word = 0x60000000
+source = "refs/Nintendont/kernel/TRI.c:255"
+why = "Disable the arcade selection timeout for card check; controller confirmation still advances the menu."
+
+[[patch]]
+space = "dol"
+address = 0x801c0174
+original_word = 0xd03f0008
+new_word = 0x60000000
+source = "refs/Nintendont/kernel/TRI.c:256"
+why = "Disable the arcade selection timeout for create card; controller confirmation still advances the menu."
+
+[[patch]]
+space = "dol"
+address = 0x80232818
+original_word = 0xd03f0018
+new_word = 0x60000000
+source = "refs/Nintendont/kernel/TRI.c:257"
+why = "Disable the arcade selection timeout for card view; controller confirmation still advances the menu."
+
+[[patch]]
+space = "dol"
+address = 0x801c1a08
+original_word = 0xd01f0020
+new_word = 0x60000000
+source = "refs/Nintendont/kernel/TRI.c:258"
+why = "Disable the arcade selection timeout for game mode; controller confirmation still advances the menu."
+
+[[patch]]
+space = "dol"
+address = 0x801c3380
+original_word = 0xd01f006c
+new_word = 0x60000000
+source = "refs/Nintendont/kernel/TRI.c:259"
+why = "Disable the arcade selection timeout for character; controller confirmation still advances the menu."
+
+[[patch]]
+space = "dol"
+address = 0x801d7594
+original_word = 0xd01f0018
+new_word = 0x60000000
+source = "refs/Nintendont/kernel/TRI.c:260"
+why = "Disable the arcade selection timeout for kart; controller confirmation still advances the menu."
+
+[[patch]]
+space = "dol"
+address = 0x801c7a7c
+original_word = 0xd01e00d4
+new_word = 0x60000000
+source = "refs/Nintendont/kernel/TRI.c:261"
+why = "Disable the arcade selection timeout for cup; controller confirmation still advances the menu."
+
+[[patch]]
+space = "dol"
+address = 0x801c9ed8
+original_word = 0xd01f0090
+new_word = 0x60000000
+source = "refs/Nintendont/kernel/TRI.c:262"
+why = "Disable the arcade selection timeout for round; controller confirmation still advances the menu."
+
+[[patch]]
+space = "dol"
+address = 0x80237b3c
+original_word = 0xd01e000c
+new_word = 0x60000000
+source = "refs/Nintendont/kernel/TRI.c:263"
+why = "Disable the arcade selection timeout for card item; controller confirmation still advances the menu."
+
+[[patch]]
+space = "dol"
+address = 0x8024d35c
+original_word = 0x901c0020
+new_word = 0x60000000
+source = "refs/Nintendont/kernel/TRI.c:264"
+why = "Disable the arcade selection timeout for continue; controller confirmation still advances the menu."
+
+[[patch]]
+space = "dol"
+address = 0x8015f2f4
+original_word = 0xd03f0024
+new_word = 0x60000000
+source = "refs/Nintendont/kernel/TRI.c:265"
+why = "Disable the arcade selection timeout for rank rewrite; controller confirmation still advances the menu."
+
+[[patch]]
+space = "dol"
+address = 0x801cf5dc
+original_word = 0xd01f0018
+new_word = 0x60000000
+source = "refs/Nintendont/kernel/TRI.c:266"
+why = "Disable the arcade selection timeout for time attack course; controller confirmation still advances the menu."
+
+[[patch]]
+space = "dol"
+address = 0x801be248
+original_word = 0xd03d0144
+new_word = 0x60000000
+source = "refs/Nintendont/kernel/TRI.c:267"
+why = "Disable the arcade selection timeout for card name entry; controller confirmation still advances the menu."
+
+[[patch]]
+space = "dol"
+address = 0x8021dff0
+original_word = 0xd03f0004
+new_word = 0x60000000
+source = "refs/Nintendont/kernel/TRI.c:268"
+why = "Disable the arcade selection timeout for card record save; controller confirmation still advances the menu."
+[[patch]]
+space = "dol"
+address = 0x80247c40
+original_word = 0x9421fff0
+new_word = 0x49518cc0
+source = "refs/mkgp2-decomp/src/game/RaceHudTransition.cpp:15; build/research/usa-name-map.txt:7033"
+why = "Observe the actual results-scene factory; its sync state remains45 and cannot identify results by itself."
+

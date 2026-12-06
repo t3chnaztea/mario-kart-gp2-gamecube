@@ -1,0 +1,33 @@
+# USA media-board transport. Original instructions verified against the supported image.
+
+[[patch]]
+space = "dol"
+address = 0x802856A0
+original_word = 0x7C0802A6
+new_word = 0x494DAA60
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15040"
+why = "Handle board reads in fixed memory; forward game files to the original asynchronous DMA read path."
+
+[[patch]]
+space = "dol"
+address = 0x802857E0
+original_word = 0x7C0802A6
+new_word = 0x494DA960
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15048"
+why = "Handle board writes and complete through the SDK alarm queue."
+
+[[patch]]
+space = "dol"
+address = 0x80285894
+original_word = 0x7C0802A6
+new_word = 0x494DA8EC
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15049"
+why = "Answer the Version2 immediate inquiry without accessing arcade hardware."
+
+[[patch]]
+space = "dol"
+address = 0x80285930
+original_word = 0x7C0802A6
+new_word = 0x494DA890
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15050"
+why = "Dispatch board execute commands in the shim."

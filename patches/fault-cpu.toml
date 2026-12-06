@@ -1,0 +1,8 @@
+# Diagnostic only. The normal image retains a zero selector.
+[[patch]]
+space = "shim"
+address = 0x81760a40
+original_word = 0x00000000
+new_word = 0x00000001
+source = "shim/entry.S:133; shim/telemetry.c:66"
+why = "Force the actual cpu fault after full game/video initialization. Never applied to the normal image."

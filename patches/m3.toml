@@ -1,0 +1,225 @@
+# USA baseboard transport and single-cabinet defaults.
+
+[[patch]]
+space = "dol"
+address = 0x80286568
+original_word = 0x9421FFF0
+new_word = 0x494D9D18
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15075; refs/mkgp2-decomp/src/triforce/amexi.c; refs/Nintendont/kernel/GCAM.c"
+why = "Disconnect the software baseboard without detaching a retail EXI device."
+
+[[patch]]
+space = "dol"
+address = 0x802865BC
+original_word = 0x9421FFF0
+new_word = 0x494D9D04
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15076; refs/mkgp2-decomp/src/triforce/amexi.c; refs/Nintendont/kernel/GCAM.c"
+why = "Initialize erased 64 KiB RAM backup and identify the software baseboard."
+
+[[patch]]
+space = "dol"
+address = 0x8028663C
+original_word = 0x9421FFD0
+new_word = 0x494D9CC4
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15077; refs/mkgp2-decomp/src/triforce/amexi.c; refs/Nintendont/kernel/GCAM.c"
+why = "Write backup bytes in RAM."
+
+[[patch]]
+space = "dol"
+address = 0x80286860
+original_word = 0x9421FFD0
+new_word = 0x494D9AE0
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15078; refs/mkgp2-decomp/src/triforce/amexi.c; refs/Nintendont/kernel/GCAM.c"
+why = "Read backup bytes from RAM."
+
+[[patch]]
+space = "dol"
+address = 0x80286A8C
+original_word = 0x9421FFC0
+new_word = 0x494D98F4
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15079; refs/mkgp2-decomp/src/triforce/amexi.c; refs/Nintendont/kernel/GCAM.c"
+why = "Copy backup blocks into fixed RAM."
+
+[[patch]]
+space = "dol"
+address = 0x80286D88
+original_word = 0x9421FFC0
+new_word = 0x494D9638
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15080; refs/mkgp2-decomp/src/triforce/amexi.c; refs/Nintendont/kernel/GCAM.c"
+why = "Read backup blocks from fixed RAM."
+
+[[patch]]
+space = "dol"
+address = 0x802870DC
+original_word = 0x9421FFF0
+new_word = 0x494D9324
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15083; refs/mkgp2-decomp/src/triforce/amexi.c; refs/Nintendont/kernel/GCAM.c"
+why = "Software backup copies complete before return; no real EXI DMA remains busy."
+
+[[patch]]
+space = "dol"
+address = 0x80287114
+original_word = 0x9421FFE0
+new_word = 0x494D932C
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15084; refs/mkgp2-decomp/src/triforce/amexi.c; refs/Nintendont/kernel/GCAM.c"
+why = "Expose media-board IRQ status."
+
+[[patch]]
+space = "dol"
+address = 0x8028729C
+original_word = 0x9421FFE0
+new_word = 0x494D91E4
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15085; refs/mkgp2-decomp/src/triforce/amexi.c; refs/Nintendont/kernel/GCAM.c"
+why = "Acknowledge media-board IRQ flags."
+
+[[patch]]
+space = "dol"
+address = 0x802873E4
+original_word = 0x9421FFE0
+new_word = 0x494D90DC
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15086; refs/mkgp2-decomp/src/triforce/amexi.c; refs/Nintendont/kernel/GCAM.c"
+why = "Set media-board IRQ mask."
+
+[[patch]]
+space = "dol"
+address = 0x8028752C
+original_word = 0x9421FFE0
+new_word = 0x494D8FD4
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15087; refs/mkgp2-decomp/src/triforce/amexi.c; refs/Nintendont/kernel/GCAM.c"
+why = "Read media-board IRQ mask."
+
+[[patch]]
+space = "dol"
+address = 0x802876B4
+original_word = 0x9421FFE0
+new_word = 0x494D8E8C
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15088; refs/mkgp2-decomp/src/triforce/amexi.c; refs/Nintendont/kernel/GCAM.c"
+why = "Handle board control and boot-handshake IRQ."
+
+[[patch]]
+space = "dol"
+address = 0x802877FC
+original_word = 0x9421FFF0
+new_word = 0x494D8D84
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15089; refs/mkgp2-decomp/src/triforce/amexi.c; refs/Nintendont/kernel/GCAM.c"
+why = "Bind the SDK network IRQ callback to the software media board."
+
+[[patch]]
+space = "dol"
+address = 0x80281824
+original_word = 0x7C0802A6
+new_word = 0x494DED9C
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:14970; refs/mkgp2-decomp/src/triforce/amexi.c; refs/Nintendont/kernel/GCAM.c"
+why = "Virtualize SI channel zero for the baseboard while other channels keep the SDK path."
+
+[[patch]]
+space = "dol"
+address = 0x80280D1C
+original_word = 0x3C808068
+new_word = 0x494DF8E4
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:14962; refs/mkgp2-decomp/src/triforce/amexi.c; refs/Nintendont/kernel/GCAM.c"
+why = "Report software channel-zero transfers as busy until the deferred callback."
+
+[[patch]]
+space = "dol"
+address = 0x803F1FD0
+original_word = 0x00000018
+new_word = 0x00000000
+source = "refs/Nintendont/kernel/TRI.c:280; refs/OpenGP/games/mkgp2/recomp.toml"
+why = "Use the standard NTSC interlaced render-mode pattern."
+
+[[patch]]
+space = "dol"
+address = 0x80073BD8
+original_word = 0x98C50025
+new_word = 0x98650025
+source = "refs/Nintendont/kernel/TRI.c:242; refs/OpenGP/games/mkgp2/recomp.toml"
+why = "Disable the default camera setting; no camera device is attached."
+
+[[patch]]
+space = "dol"
+address = 0x8002F054
+original_word = 0x48055589
+new_word = 0x38600000
+source = "refs/Nintendont/kernel/TRI.c:236; refs/OpenGP/games/mkgp2/recomp.toml"
+why = "Disable cabinet-link waiting."
+
+[[patch]]
+space = "dol"
+address = 0x80084850
+original_word = 0x38000E10
+new_word = 0x38000001
+source = "refs/Nintendont/kernel/TRI.c:236; refs/OpenGP/games/mkgp2/recomp.toml"
+why = "Reduce the boot link-screen countdown to one frame for a single cabinet."
+
+[[patch]]
+space = "dol"
+address = 0x80073BEC
+original_word = 0x98C50024
+new_word = 0x98650024
+source = "refs/mkgp2-decomp/src/game/Backup_LoadFromMemoryOrInit.c:36"
+why = "Disable card reader in the default game settings; the port has no card reader."
+
+[[patch]]
+space = "dol"
+address = 0x80073BF0
+original_word = 0x98C50023
+new_word = 0x98650023
+source = "refs/mkgp2-decomp/src/game/Backup_LoadFromMemoryOrInit.c:37"
+why = "Mark the default card reader option unavailable."
+
+[[patch]]
+space = "dol"
+address = 0x80073C98
+original_word = 0x989F0045
+new_word = 0x98BF0045
+source = "refs/Nintendont/kernel/TRI.c:245"
+why = "Disable the separate red item button; use the controller item input."
+
+[[patch]]
+space = "dol"
+address = 0x80289b54
+original_word = 0x9421ffe0
+new_word = 0x494d6b6c
+source = "refs/mkgp2-decomp/include/triforce/coin_config.h:14; refs/mkgp2-decomp/src/triforce/amcoin.c:621; refs/OpenGP/games/mkgp2/patches.cpp:32"
+why = "Enable the SDK freePlay flag after original coin initialization; retain valid operator cost fields."
+
+[[patch]]
+space = "dol"
+address = 0x8002ce8c
+original_word = 0x9421fb80
+new_word = 0x49733174
+source = "refs/OpenGP/games/common/game_log.cpp:44; refs/OpenGP/games/mkgp2/config/symbols.txt"
+why = "Route the game's diagnostic messages to the fixed shim log for checkpoint and failure evidence."
+
+[[patch]]
+space = "dol"
+address = 0x80073c08
+original_word = 0x98c50024
+new_word = 0x98650024
+source = "refs/mkgp2-decomp/src/game/Backup_LoadFromMemoryOrInit.c:36; USA image verified branch at 0x80073C00"
+why = "Disable the absent card reader for the USA default region 1 as well as region 0."
+
+[[patch]]
+space = "dol"
+address = 0x80073c0c
+original_word = 0x98c50023
+new_word = 0x98650023
+source = "refs/mkgp2-decomp/src/game/Backup_LoadFromMemoryOrInit.c:36; USA image verified branch at 0x80073C00"
+why = "Disable the absent card reader for the USA default region 1 as well as region 0."
+
+[[patch]]
+space = "dol"
+address = 0x802878cc
+original_word = 0x9421ffc0
+new_word = 0x494d8e74
+source = "refs/mkgp2-decomp/src/triforce/amboot.c; refs/OpenGP/docs/triforce.md:357; USA name mapping from OpenGP tools/decompnames.py"
+why = "Reload the patched DOL through native retail DI instead of the arcade reboot program."
+
+[[patch]]
+space = "dol"
+address = 0x802879c4
+original_word = 0x9421ffe0
+new_word = 0x494d8dbc
+source = "refs/mkgp2-decomp/src/triforce/amboot.c; refs/OpenGP/docs/triforce.md:357; USA name mapping from OpenGP tools/decompnames.py"
+why = "Restore the saved boot region with the test-menu toggle after a retail warm reboot."

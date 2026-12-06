@@ -1,0 +1,56 @@
+# USA-only common boot hooks. The fixed DI entry is now the M2 command writer.
+[[patch]]
+space = "dol_header"
+address = 0xE0
+original_word = 0x80003154
+new_word = 0x806F0000
+source = "refs/OpenGP/tools/setup.py:151-170"
+why = "Run the low-memory copy loader before the original entry; high DOL sections exceed the original apploader limit."
+
+[[patch]]
+space = "dol"
+address = 0x8002CE3C
+original_word = 0x9421FF90
+new_word = 0x497331C4
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:8599"
+why = "Route OSReport to the fixed shim report entry at 0x81760000."
+
+[[patch]]
+space = "dol"
+address = 0x80256600
+original_word = 0x906DAE00
+new_word = 0x49509A40
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:14126"
+why = "Cap arena high below the shim; preserve the USA SDA store."
+
+[[patch]]
+space = "dol"
+address = 0x80285C44
+original_word = 0x7C0802A6
+new_word = 0x494DA43C
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:15060"
+why = "Route the plaintext DI writer to the fixed shim command entry; M2 emits retail command encoding."
+
+[[patch]]
+space = "image"
+address = 0x444
+original_word = 0x03000000
+new_word = 0x01800000
+source = "refs/OpenGP/runtime/machine.cpp:25"
+why = "Request 24 MiB in bi2.bin."
+
+[[patch]]
+space = "image"
+address = 0x420
+original_word = 0x00018000
+new_word = 0x1E000040
+source = "refs/OpenGP/runtime/disc/disc.cpp:126"
+why = "Relocate the enlarged DOL after 64 zero bytes; the last game file reads 20 bytes past the source image. Preserve FST offsets."
+
+[[patch]]
+space = "image"
+address = 0x53AB1C
+original_word = 0x742E6964
+new_word = 0x742E6763
+source = "refs/Dolphin/Source/Core/DiscIO/VolumeGC.cpp:41-53"
+why = "Rename boot.id to boot.gc so Dolphin uses retail GameCube board emulation; executable code does not reference boot.id."

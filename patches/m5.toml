@@ -1,0 +1,7 @@
+[[patch]]
+space = "dol"
+address = 0x80257aa4
+original_word = 0x4bfff78d
+new_word = 0x49508edd
+source = "refs/mkgp2-decomp/src/dolphin/os/OSError.c:177; refs/OpenGP/games/mkgp2/config/symbols.txt:14159"
+why = "Show terminal CPU exceptions on the shim panel after the SDK has declined recoverable error handlers."

@@ -1,0 +1,8 @@
+# Diagnostic image copy only. This is not a GameCube port patch set.
+[[patch]]
+space = "disc_image"
+offset = 0x444
+original_word = 0x03000000
+new_word = 0x01800000
+source = "refs/OpenGP/docs/triforce.md:20-21"
+why = "Request 24 MiB in bi2.bin byte offset 4 for the G0 memory-copy experiment."

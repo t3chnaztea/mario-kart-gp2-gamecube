@@ -1,0 +1,29 @@
+Mario Kart Arcade GP 2 for GameCube
+Copyright (C) 2026 TECH NASTY
+
+This project's original source and modifications are distributed under the
+GNU General Public License, version 2 only. See LICENSE.
+
+This is a new freestanding PowerPC implementation. Board-command behavior and
+game-patch strategy follow Nintendont, pinned at 7a18345. Relevant references
+include kernel/DI.c, TRI.c, GCAM.c, JVSIO.c, EXI.c and the GP controller hooks.
+Nintendont's kernel notices include Copyright (C) 2013 crediar and license the
+program under GNU GPL version 2. Credit also belongs to FIX94 and the other
+Nintendont contributors. Source-file comments identify the relevant reference
+paths. The PowerPC implementation and host tools were developed in December
+2026; the shim replaces the Wii-side board emulation rather than bundling it.
+
+Dolphin (GPL-2.0-or-later) is the emulator and a board-protocol reference.
+The matching mkgp2-decomp project (CC0-1.0) is consulted for names, ABI layouts
+and behavior. OpenGP (GPL-3.0) is consulted for protocol documentation and USA
+symbol/address metadata; its implementation is not incorporated here. Swiss
+(GPL-2.0) is consulted for the ODE and Clean Boot path; its resident driver is
+not bundled. The unlicensed mkgp2-patch repository is reference reading only;
+no implementation from it is included. Full URLs and pinned revisions are in
+sources.lock.json. These upstream projects are not authors of or endorsers of
+this port.
+
+No proprietary game image, executable, asset, BIOS, save data or captured game
+footage is distributed. Game names and device-identification strings describe
+compatibility with the original game and its hardware. The source-code license
+does not license the game or its assets.

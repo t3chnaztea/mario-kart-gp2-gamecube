@@ -1,0 +1,64 @@
+{
+  "note": "Pinned on 2026-12-05. refs/ holds shallow clones at these commits. tools/fetch-refs.sh restores them.",
+  "toolchain": {
+    "image": "devkitpro/devkitppc@sha256:04bab308c032848c1ca5a09c02b4aaa4d505efd7996aab05b9a4eb15231b2868",
+    "compiler": "powerpc-eabi-gcc (devkitPPC) 16.2.0",
+    "bin": "/opt/devkitpro/devkitPPC/bin (not on PATH in the image)"
+  },
+  "emulator": {
+    "name": "Dolphin",
+    "version": "2609b",
+    "note": "Triforce support needs 2512-395 or later"
+  },
+  "input": {
+    "path": "private/GGPE02.iso",
+    "size": 503316480,
+    "md5": "70f261a2f10d00c7d77b4fd13307843a",
+    "sha1": "fa4649e89171062ebd987425e48f2b4821276819",
+    "main_dol_sha1": "2969c177219dda71ad36b41575bede7ad4637f96"
+  },
+  "refs": {
+    "Nintendont": {
+      "url": "https://github.com/FIX94/Nintendont.git",
+      "commit": "7a18345",
+      "license": "GPL-2.0",
+      "use": "Triforce patches and board emulation to port"
+    },
+    "mkgp2-decomp": {
+      "url": "https://github.com/naari3/mkgp2-decomp.git",
+      "commit": "df012e7",
+      "license": "CC0-1.0",
+      "use": "Function names and structure (Japanese build GNLJ82)"
+    },
+    "mkgp2-patch": {
+      "url": "https://github.com/naari3/mkgp2-patch.git",
+      "commit": "2054492",
+      "license": "none stated",
+      "use": "Kamek hook examples (Japanese build)"
+    },
+    "OpenGP": {
+      "url": "https://github.com/OpenGP-dev/OpenGP.git",
+      "commit": "41de3d1",
+      "license": "GPL-3.0",
+      "use": "docs/triforce.md, USA symbol names, name-mapping tools"
+    },
+    "swiss-gc": {
+      "url": "https://github.com/emukidid/swiss-gc.git",
+      "commit": "62d7a99",
+      "license": "GPL-2.0",
+      "use": "How the image boots on a GC Loader class ODE"
+    },
+    "triforce-nand-iso-extract": {
+      "url": "https://github.com/FIX94/triforce-nand-iso-extract.git",
+      "commit": "e1fcdb0",
+      "license": "see repo",
+      "use": "How NAND dumps become this image layout"
+    },
+    "Dolphin": {
+      "url": "https://github.com/dolphin-emu/dolphin.git",
+      "commit": "3a5b3743b18da3e8f04cbc44f20dc50fbd3a9ef3",
+      "license": "GPL-2.0-or-later",
+      "use": "Pinned 2609b metadata detection and retail-emulator behavior"
+    }
+  }
+}

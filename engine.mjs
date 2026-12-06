@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
+import {retailContainer} from './container.mjs';
 import {hashBlob} from './sha256.mjs';
 const SHIM_BASE=0x81760000, LOAD_BASE=0x806f0000, BUDGET=0x40000;
 const view = bytes => new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
@@ -79,7 +80,9 @@ export async function patchImage(file,recipe,progress=()=>{}) {
   }
   parts.push(file.slice(cursor),new Uint8Array(relocation-file.size),dol);
   progress('Patching',48);
-  const output=new Blob(parts,{type:'application/octet-stream'});
+  let output=new Blob(parts,{type:'application/octet-stream'});
+  if(recipe.banner) output=retailContainer(output,
+    new Uint8Array(await output.slice(0x51fc00,0x51fc00+0x4846b).arrayBuffer()),await decode(recipe.banner));
   check(output.size===recipe.output.bytes,'The finished image has the wrong size.');
   check(await hashBlob(output,n=>progress('Checking output',50+n*50))===recipe.output.sha256,
     'The finished image failed verification. No download was created.');

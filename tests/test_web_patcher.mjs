@@ -61,7 +61,7 @@ if(process.argv.includes('--integration')) {
   const actualRecipe=JSON.parse(await read(new URL('../build/web-patcher/recipe.json',import.meta.url),'utf8'));
   const original=await openAsBlob(new URL('../private/GGPE02.iso',import.meta.url));
   const output=await patchImage(original,actualRecipe);
-  assert.equal(output.size,508622464);
-  assert.equal(await hashBlob(output),'abce4165b54e8e9c7ee7f8d509f2ea348fcbe1dc41d1c5d90a381b9036d4311d');
-  console.log('PASS: real USA dump produces the accepted 508622464-byte GameCube image with SHA-256 abce4165b54e8e9c7ee7f8d509f2ea348fcbe1dc41d1c5d90a381b9036d4311d');
+  assert.equal(output.size,508657664);
+  assert.equal(await hashBlob(output),'9a3b6fdfb0b9a79be15179f18a5f6ac69aeda114ef6b94b035c5257064307134');
+  console.log('PASS: real USA dump produces the accepted 508657664-byte GameCube image with SHA-256 9a3b6fdfb0b9a79be15179f18a5f6ac69aeda114ef6b94b035c5257064307134');
 }

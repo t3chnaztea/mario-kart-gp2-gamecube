@@ -3,7 +3,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["toolchain"]["image"])' "$ROOT/sources.lock.json")"
 mkdir -p "$ROOT/build/shim"
-COPYFILE_DISABLE=1 tar --no-xattrs -C "$ROOT/shim" -cf - entry.S panel.S panel.c panel.h main.c log.h mediaboard.c mediaboard.h offline_network.c backup.c baseboard.c card.c baseboard.h jvs.c pad.c reboot.c telemetry.c di_selftest.c sdk.h link.ld loader.S | docker run --rm -i "$IMAGE" sh -c '
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$ROOT/shim" -cf - entry.S panel.S panel.c panel.h main.c log.h mediaboard.c mediaboard.h offline_network.c backup.c baseboard.c card.c baseboard.h jvs.c pad.c pad_input.h reboot.c telemetry.c di_selftest.c sdk.h link.ld loader.S | docker run --rm -i "$IMAGE" sh -c '
  set -e
  P=/opt/devkitpro/devkitPPC/bin
  mkdir /w && cd /w && tar -xf -

@@ -1,11 +1,11 @@
 <p align="center">
-  <img src="docs/media/banner.svg" alt="Mario Kart Arcade GP 2 for GameCube. Unofficial fan port. Single player. GameCube hardware untested." width="100%">
+  <img src="docs/media/banner.svg" alt="Mario Kart Arcade GP 2 for GameCube. Unofficial fan port. Single player. Tested on GameCube." width="100%">
 </p>
 
 # Mario Kart Arcade GP 2 for GameCube
 
-![Dolphin 24 MiB: 3 races passed](https://img.shields.io/badge/Dolphin_24_MiB-3_races_passed-2ea44f)
-![GameCube: hardware untested](https://img.shields.io/badge/GameCube-hardware_untested-d29922)
+![Dolphin 24 MiB: controls passed](https://img.shields.io/badge/Dolphin_24_MiB-controls_passed-2ea44f)
+![GameCube: hardware tested](https://img.shields.io/badge/GameCube-hardware_tested-2ea44f)
 ![Players: 1](https://img.shields.io/badge/players-1-8064b8)
 [![License: GPLv2](https://img.shields.io/badge/license-GPLv2-5865a8)](LICENSE)
 
@@ -25,8 +25,7 @@ Those projects give me board-protocol details and function names I can check
 against the USA executable.
 
 > [!NOTE]
-> **Status:** three consecutive three-lap races passed in Dolphin at 24 MiB.
-> I haven't run this build on a GameCube yet. It's single-player only.
+> I've tested a single-player race on my GameCube with an original wired controller. R works as the throttle.
 
 [**Open the Easy Patcher**](https://t3chnaztea.github.io/mario-kart-gp2-gamecube/) · [Build from source](#build-from-source) · [Controls](#controls) · [Hardware test](#try-it-on-a-gamecube) · [What I've tested](#what-ive-tested)
 
@@ -61,11 +60,11 @@ Put your dump at `private/GGPE02.iso`. From the repository folder:
 ```sh
 python3 tools/inspect_image.py
 bash tools/build-shim.sh
-python3 tools/patch.py
-bash tests/run.sh --quick
+python3 tools/build-web-patcher.py
+node tools/build-release.mjs
 ```
 
-Your new image is `dist/gp2-gc.iso`, with a `.manifest.json` build record.
+Your new image is `dist/gp2-gc.iso`, with the same SHA-256 as the hardware-tested disc.
 The patcher checks the input hash and the original instruction at each patch
 site. It refuses an unsupported image or a changed instruction. Your source
 image stays untouched. [Setup details](docs/setup.md).
@@ -73,16 +72,16 @@ image stays untouched. [Setup details](docs/setup.md).
 ## Try it on a GameCube
 
 My first target is a DOL-001 with CubeODE V1.2, Swiss r2092, GCVideo HDMI and a
-standard controller in port 1. I haven't tested that setup yet.
+standard controller in port 1. I tested the release on that setup.
 
 1. Build your image and verify its checksum.
 2. Copy the uncompressed ISO to your ODE card. Keep the card's existing folders and settings.
-3. In Swiss, select the image. At its banner, **hold L and press A for Clean Boot**.
+3. Use the per-game settings in the [hardware test sheet](docs/hardware-test.md). Select the image in Swiss, then press **A alone** for normal boot.
 4. Let the game reach attract mode. Use **R** to confirm the mode, character, kart, cup and round.
-5. Finish a race. Check the controls, sound and results screen.
+5. Start a race. Check steering and throttle. That's enough for this test.
 
-I've checked Clean Boot's ODE path in the r2092 source. It still needs a console
-test. [Full hardware test sheet](docs/hardware-test.md).
+Clean Boot returned to Swiss on the console. Normal boot with Swiss's hypervisor
+disabled reaches a race. [Full hardware test sheet](docs/hardware-test.md).
 
 If you test it, include the console model, ODE, Swiss version, video connection
 and image SHA-256. If the fault panel appears, photograph the whole screen.
@@ -116,8 +115,8 @@ These are local results from Dolphin 2609b on December 5, 2026.
 | Cold memory initialization and warm restart | Passed; backup RAM survives the warm restart |
 | Two compiler builds and two complete images | Byte-identical |
 | Browser patcher | Downloaded ISO matches the tested build |
-| Local unit tests | 23 passed |
-| Retail GameCube | Not tested yet |
+| Local unit tests | 43 passed |
+| Retail GameCube | Single-player race and throttle confirmed on DOL-001 with CubeODE |
 
 I compare the original and the port with the same controller program. It steers
 from each run's observed kart position through normal pad inputs. Menu
@@ -132,16 +131,19 @@ To run the race checks yourself:
 bash tests/run.sh
 ```
 
-Allow about an hour. The runners use separate Dolphin profiles and stop their
-own processes. [Capture details](docs/g0.md) · [Diagnostic tests](docs/setup.md).
+The default check starts a player race, checks steering and movement, then reads
+the game's throttle/brake values during press and release. Full laps are optional: `bash tests/run.sh --full`
+keeps the longer race/reference checks. The runners use separate Dolphin
+profiles and stop their own processes. [Capture details](docs/g0.md) ·
+[Diagnostic tests](docs/setup.md).
 
 <details>
 <summary>Tested build and evidence</summary>
 
-The tested image is 508,622,464 bytes. Its SHA-256 is:
+The patched ISO is 508,657,664 bytes. SHA-256:
 
 ```text
-abce4165b54e8e9c7ee7f8d509f2ea348fcbe1dc41d1c5d90a381b9036d4311d
+9a3b6fdfb0b9a79be15179f18a5f6ac69aeda114ef6b94b035c5257064307134
 ```
 
 `tools/verify_hardware.py` checks the development package against its local test

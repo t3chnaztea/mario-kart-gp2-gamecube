@@ -2,6 +2,7 @@
  * Protocol/features: pinned Dolphin Triforce/JVSIO.cpp and Nintendont JVSIO.c.
  */
 #include "baseboard.h"
+#include "pad_input.h"
 static uint8_t node_address;
 static uint8_t sense = 0xff;
 static uint16_t coins[2];
@@ -94,8 +95,10 @@ unsigned shim_jvs_reply(const uint8_t *wire, unsigned size, uint8_t *out, unsign
             for (unsigned i = 0; i < count; ++i) {
                 unsigned value = 0;
                 if (i == 0) value = expand_analog(shim_pad.x);
-                else if (i == 1) value = expand_analog((shim_pad.buttons & 0x20) ? 255 : shim_pad.right);
-                else if (i == 2) value = expand_analog((shim_pad.buttons & 0x40) ? 255 : shim_pad.left);
+                else if (i == 1) value = shim_pad_pedal(shim_pad.right, shim_pad.buttons & 0x20,
+                    shim_pad.origin.right, shim_pad.origin.valid);
+                else if (i == 2) value = shim_pad_pedal(shim_pad.left, shim_pad.buttons & 0x40,
+                    shim_pad.origin.left, shim_pad.origin.valid);
                 append(response, &used, value >> 8); append(response, &used, value);
             }
             break;

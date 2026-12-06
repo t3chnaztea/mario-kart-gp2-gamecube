@@ -23,7 +23,7 @@ def analog_byte(target):
     return min(range(256), key=lambda v: (abs(((v << 8) | (255 if v & 1 else 0)) - target), abs(v - 128)))
 
 
-def drive_commands(data, last_wait):
+def drive_commands(data, last_wait, origin=0):
     """Track-following controller inputs from read-only game telemetry."""
     observations = {}
     for line in data.splitlines()[-40:]:
@@ -50,13 +50,104 @@ def drive_commands(data, last_wait):
     gas = 1.0 - 0.5 * abs(steer)
     # clInputJAMMA.cpp: center32767/range20480; pedal center2048/range16384.
     axis = (analog_byte(32767 + steer * 20480) - 128) / 254 + 0.5
-    trigger = analog_byte(2048 + gas * 16384) / 255
+    trigger = min(255, origin + 30 + gas * 150) / 255
     lap = int(fields['lap'])
     if lap >= 0x80000000:
         lap -= 0x100000000  # PathEntry.lap starts at -1 before the start line.
     return {'frame': w, 'lap': lap, 'node': int(fields['node']),
             'goal': int(fields['goal']), 'steer': steer, 'gas': gas,
             'commands': ['RELEASE R', f'SET MAIN {axis:.6f} 0.5', f'SET R {trigger:.6f}']}
+
+
+def race_motion_evidence(data, driving):
+    """Player race and movement. This alone cannot prove pedal response."""
+    states = re.findall(r'RUN: wait=(\d+) state=(\d+) cup=\d+ round=\d+ start=(\d+) end=(\d+)', data)
+    frame, state, started, ended = map(int, states[-1]) if states else (0, 0, 0, 0)
+    if state == 44 and started == 1 and ended == 0:
+        for row in reversed(states):
+            f, s, a, e = map(int, row)
+            if (s, a, e) != (44, 1, 0):
+                break
+            frame = f
+    poses = []
+    for row in re.findall(r'DRIVE: ([^\n]+)', data):
+        fields = dict(re.findall(r'(\w+)=([0-9a-f]+)', row))
+        if not all(k in fields for k in ('w', 'lap', 'node', 'goal', 'x', 'z')):
+            continue
+        if int(fields['w']) >= frame and 0 <= int(fields['lap']) < 0x80000000 and not int(fields['goal']):
+            poses.append(fields)
+    controls = [o for o in driving if o['frame'] >= frame and o['lap'] >= 0 and not o['goal']]
+    steering = {c for o in controls for c in o['commands'] if c.startswith('SET MAIN ')}
+    checks = {
+        'active player race started': state == 44 and started == 1 and ended == 0,
+        'native controller connected': 'PAD: connected=1 ' in data,
+        'steering and throttle commands sent': len(steering) >= 2 and any(o['gas'] > 0 for o in controls),
+        'kart moves through the track': len({(p['x'], p['z']) for p in poses}) >= 2 and len({p['node'] for p in poses}) >= 2,
+    }
+    return {'passed': all(checks.values()), 'checks': checks, 'frame': frame,
+            'state': state, 'observations': len(poses), 'control_updates': len(controls)}
+
+
+# Include trigger jitter below the origin-relative deadzone, analog travel and
+# digital-only clicks. Each stage observes the GAME's converted input floats.
+PEDAL_STAGES = (
+    ('released', 26, 26, False, False, 0, 0),
+    ('R half analog', 105, 26, False, False, .5, 0),
+    ('R full analog', 180, 26, False, False, 1, 0),
+    ('R digital click', 26, 26, True, False, 1, 0),
+    ('R released', 26, 26, False, False, 0, 0),
+    ('L half analog', 26, 105, False, False, 0, .5),
+    ('L full analog', 26, 180, False, False, 0, 1),
+    ('L digital click', 26, 26, False, True, 0, 1),
+    ('L released', 26, 26, False, False, 0, 0),
+)
+
+
+class PedalProbe:
+    def __init__(self, origin=0):
+        self.origin = origin
+        self.frame = None
+        self.results = []
+
+    @property
+    def passed(self):
+        return len(self.results) == len(PEDAL_STAGES)
+
+    def update(self, data, frame):
+        if self.passed:
+            return []
+        if self.frame is not None:
+            matches = re.findall(r'INPUT: w=(\d+).*? gas=([0-9a-f]{8}) brake=([0-9a-f]{8})', data)
+            sample = matches[-1] if matches else None
+            if sample and int(sample[0]) >= self.frame + 12:
+                gas, brake = [struct.unpack('>f', bytes.fromhex(v))[0] for v in sample[1:]]
+                stage = PEDAL_STAGES[len(self.results)]
+                if all(math.isfinite(v) and abs(v - want) <= .03
+                       for v, want in zip((gas, brake), stage[-2:])):
+                    self.results.append({'stage': stage[0], 'frame': int(sample[0]),
+                                         'gas': gas, 'brake': brake, 'passed': True})
+                    self.frame = None
+                elif frame >= self.frame + 120:
+                    raise RuntimeError(f'pedal response failed: {stage[0]}, gas={gas}, brake={brake}')
+            if self.frame is not None:
+                return []
+        if self.passed:
+            return []
+        _, right, left, r_click, l_click, _, _ = PEDAL_STAGES[len(self.results)]
+        right, left = min(255, right + self.origin), min(255, left + self.origin)
+        self.frame = frame
+        return ['RELEASE R', 'RELEASE L', f'SET R {right / 255:.6f}',
+                f'SET L {left / 255:.6f}'] + (['PRESS R'] if r_click else []) + (['PRESS L'] if l_click else [])
+
+
+def race_smoke_evidence(data, driving, pedals=()):
+    result = race_motion_evidence(data, driving)
+    result['checks']['game throttle and brake respond to press and release'] = (
+        [r.get('stage') for r in pedals] == [s[0] for s in PEDAL_STAGES] and
+        all(r.get('passed') for r in pedals))
+    result['pedals'] = list(pedals)
+    result['passed'] = all(result['checks'].values())
+    return result
 
 
 def snapshot_audio(user, output):
@@ -179,9 +270,24 @@ def main():
     parser.add_argument('--menus', action='store_true', help='pulse gas to confirm default menu choices after attract starts')
     parser.add_argument('--menu-coin', action='store_true', help='send one virtual coin before menu pulses for reference parity')
     parser.add_argument('--finish-race', action='store_true', help='require three laps, a goal and a captured results screen, then exit')
+    parser.add_argument('--race-smoke', action='store_true', help='stop after a player race starts with steering/throttle and kart movement')
+    parser.add_argument('--trigger-origin', type=int, choices=range(71), metavar='0..70',
+                        help='simulate a stored trigger origin through Dolphin\'s X+Y+Start controller command')
+    parser.add_argument('--pedal-diagnostic', choices=('fixed', 'legacy'),
+                        help='measure game pedals and speed with a simulated released-trigger offset')
     parser.add_argument('--expect', action='append', default=[], help='required log substring; repeat as needed')
     parser.add_argument('--expect-fault', choices=('cpu', 'board'), help='verify and capture an intentional terminal panel')
     args = parser.parse_args()
+    if args.race_smoke and args.finish_race:
+        parser.error('choose the race-start check or full race, not both')
+    if args.race_smoke:
+        args.drive = args.menus = True
+    if args.pedal_diagnostic:
+        if args.race_smoke or args.finish_race:
+            parser.error('the pedal diagnostic is a separate bounded race check')
+        args.drive = args.menus = True
+    if args.trigger_origin is not None:
+        args.pipe = True
     if args.expect_fault:
         args.pipe = True
     if args.finish_race:
@@ -261,6 +367,14 @@ def main():
     backup_resumed_at = None
     last_drive_wait = 0
     driving = []
+    origin = args.trigger_origin or 0
+    origin_started = False
+    origin_ready = args.trigger_origin is None
+    pedal_probe = PedalProbe(origin)
+    diagnostic = None
+    if args.pedal_diagnostic:
+        from pedal_diagnostic import PedalDiagnostic
+        diagnostic = PedalDiagnostic(origin=origin, mode=args.pedal_diagnostic)
     menu_started = False
     menu_next = 0.0
     menu_release = None
@@ -321,7 +435,19 @@ def main():
                     states = re.findall(r'RUN: wait=(\d+) state=(\d+)', data[-65536:])
                     frame, state = map(int, states[-1]) if states else (0, 0)
                     now = time.monotonic()
-                    if args.menus and pipe_fd is not None:
+                    if not origin_ready and pipe_fd is not None:
+                        if not origin_started:
+                            commands = [f'SET R {origin / 255:.6f}', f'SET L {origin / 255:.6f}',
+                                        'PRESS X', 'PRESS Y', 'PRESS START']
+                            os.write(pipe_fd, ('\n'.join(commands) + '\n').encode())
+                            sent.extend({'seconds': now - began, 'command': c} for c in commands)
+                            origin_started = True
+                        if f'PAD ORIGIN: left={origin} right={origin} valid=1' in data:
+                            commands = ['RELEASE X', 'RELEASE Y', 'RELEASE START']
+                            os.write(pipe_fd, ('\n'.join(commands) + '\n').encode())
+                            sent.extend({'seconds': now - began, 'command': c} for c in commands)
+                            origin_ready = True
+                    if args.menus and origin_ready and pipe_fd is not None:
                         if menu_release is not None and now >= menu_release[0]:
                             cmd = 'RELEASE ' + menu_release[1]
                             os.write(pipe_fd, (cmd + '\n').encode())
@@ -340,18 +466,38 @@ def main():
                             sent.append({'seconds': now - began, 'frame': frame, 'state': state, 'command': 'PRESS R'})
                             menu_release = (now + 0.25, 'R')
                             menu_next = now + 2
-                    if args.drive and pipe_fd is not None:
-                        observation = drive_commands(data, last_drive_wait)
+                    if args.drive and origin_ready and pipe_fd is not None:
+                        observation = drive_commands(data, last_drive_wait, origin)
                         if observation:
                             last_drive_wait = observation['frame']
                             if observation['goal'] and observation['lap'] >= 3:
                                 race_goal = observation
                                 observation['commands'] = ['RELEASE R', 'SET R 0', 'SET MAIN 0.5 0.5']
+                            if args.race_smoke and (pedal_probe.frame is not None or pedal_probe.results or
+                                                  race_motion_evidence(data, driving)['passed']):
+                                observation['commands'] = pedal_probe.update(data, last_drive_wait)
+                                observation['pedal_probe'] = True
+                            if diagnostic and (observation['lap'] >= 0 or diagnostic.frame is not None):
+                                steering = [c for c in observation['commands'] if c.startswith('SET MAIN ')]
+                                observation['commands'] = steering + diagnostic.update(data, last_drive_wait)
                             for command_text in observation['commands']:
                                 os.write(pipe_fd, (command_text + '\n').encode())
                                 sent.append({'seconds': time.monotonic() - began,
                                              'frame': last_drive_wait, 'command': command_text})
                             driving.append(observation)
+                    if diagnostic and diagnostic.done:
+                        break
+                    if args.race_smoke and race_smoke_evidence(data, driving, pedal_probe.results)['passed']:
+                        if result_capture_at is None:
+                            os.write(pipe_fd, b'PRESS D_UP\n')
+                            result_capture_at = now
+                        if now - result_capture_at >= 0.25:
+                            os.write(pipe_fd, b'RELEASE D_UP\n')
+                            captures = [p for p in (user / 'ScreenShots').rglob('*.png')
+                                        if p.stat().st_mtime >= time.time() - (now - result_capture_at) - 0.1]
+                            if captures:
+                                result_screenshot = str(max(captures, key=lambda p: p.stat().st_mtime).relative_to(output))
+                                break
                     # clResult keeps sync state45; 46/47 are not a reliable
                     # results identifier. The guarded factory hook observes
                     # the real result scene without changing its behavior.
@@ -412,7 +558,7 @@ def main():
                         if now - fault_ready_at >= 4:
                             os.write(pipe_fd, b'RELEASE D_UP\n')
                             break
-                    if (args.expect and not args.expect_fault and all(token in data for token in required) and
+                    if (args.expect and not args.expect_fault and not args.race_smoke and all(token in data for token in required) and
                         (backup_resumed_at is None or time.monotonic() - backup_resumed_at >= 0.5)):
                         break
                 time.sleep(0.1)
@@ -463,6 +609,13 @@ def main():
     checks['no reported test or allocation failure'] = 'FAIL:' not in data
     checks['Dolphin exited cleanly'] = process.returncode == 0
     checks['runner completed without error'] = debug_error is None
+    if args.trigger_origin is not None:
+        checks['stored trigger origin read through normal controller protocol'] = origin_ready
+    if diagnostic:
+        checks['controlled pedal diagnostic completed'] = diagnostic.passed
+        (output / 'pedal-diagnostic.json').write_text(json.dumps(
+            {'origin': origin, 'mode': args.pedal_diagnostic,
+             'passed': diagnostic.passed, 'results': diagnostic.results}, indent=2) + '\n')
     if args.expect_fault:
         if fault_ready_at is not None:
             captures = [p for p in (user / 'ScreenShots').rglob('*.png')
@@ -502,6 +655,13 @@ def main():
         checks['captured attract audio contains nonzero DSP PCM'] = audio_result is True
     if args.backup_snapshot:
         checks['exported operator backup after full startup'] = backup_result
+    if args.race_smoke:
+        smoke = race_smoke_evidence(data, driving, pedal_probe.results)
+        smoke['checks']['race-start screenshot captured'] = result_screenshot is not None
+        smoke['passed'] = all(smoke['checks'].values())
+        smoke['screenshot'] = result_screenshot
+        checks.update(smoke['checks'])
+        (output / 'race-smoke.json').write_text(json.dumps(smoke, indent=2) + '\n')
     if args.finish_race:
         minima = [int(v) for v in re.findall(r'HEAP: minimum=(\d+)', data)]
         failed = [int(v) for v in re.findall(r'allocations=\d+ failures=(\d+)', data)]

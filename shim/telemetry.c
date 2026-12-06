@@ -23,6 +23,19 @@ static int in_ram(const void *p, unsigned size) {
 }
 static void drive_observation(uint32_t state) {
     if ((state != 44 && state != 45) || waits % 6 || !*(volatile uint8_t *)0x806d0ec0) return;
+    /* USA InputMgr_GetPlayer and verified getter loads at80038B84/8C/94.
+     * Read the game's converted inputs, not just commands sent to the pad. */
+    void *manager = *(void *volatile *)0x806d0c78;
+    if (in_ram(manager, 4)) {
+        const uint8_t *input = *(const uint8_t *volatile *)manager;
+        if (in_ram(input, 0x28))
+            shim_report_impl("INPUT: w=%u b=%04x r=%u l=%u or=%u ol=%u ov=%u steer=%08x gas=%08x brake=%08x speed=%08x assist=%u\n",
+                waits, shim_pad.buttons, shim_pad.right, shim_pad.left,
+                shim_pad.origin.right, shim_pad.origin.left, shim_pad.origin.valid,
+                *(const uint32_t *)(input + 0x1c), *(const uint32_t *)(input + 0x20),
+                *(const uint32_t *)(input + 0x24), *(volatile uint32_t *)0x806d10d0,
+                *(volatile uint8_t *)0x806d0fdc != 0);
+    }
     void *car = *(void *volatile *)0x805d2740;
     void *paths = *(void *volatile *)0x806d0fc4;
     if (!in_ram(car, 16) || !in_ram(paths, 0x100)) return;

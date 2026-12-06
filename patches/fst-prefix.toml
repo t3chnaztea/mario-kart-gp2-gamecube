@@ -1,0 +1,10 @@
+# Container-only repair for the measured two-extent hardware image.
+# Entry IDs, paths and referenced bytes remain unchanged. The name table is
+# compacted into the original FST region; no game-derived names live in git.
+[[patch]]
+space = "image"
+address = 0x424
+original_word = 0x1e511200
+new_word = 0x0051fc00
+source = "refs/mkgp2-decomp/src/dolphin/dvd/dvdfs.c:35-44; refs/swiss-gc/cube/swiss/source/gcm.c:80-90"
+why = "Read the compacted FST from the original low slot, inside the measured contiguous prefix. Keep size/max unchanged."

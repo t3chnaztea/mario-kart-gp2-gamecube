@@ -51,7 +51,8 @@ The two statements above conflict on whether the arcade board has 48 MiB. It doe
 ## The console
 
 The initial hardware-test target is a DOL-001 with CubeODE V1.2 and Swiss r2092.
-The selected video connection is GCVideo HDMI. No console result is recorded.
+The selected video connection is GCVideo HDMI. Normal Swiss boot now reaches a
+race. Steering and A items work. L/R pedals did not respond in that test.
 The SD card must hold an uncompressed ISO. Clean Boot behavior is audited below.
 
 ## Open questions
@@ -65,9 +66,10 @@ The SD card must hold an uncompressed ISO. Clean Boot behavior is audited below.
 
 ## Hardware-test boot path, M5 source audit (2026-12-05)
 
-The first hardware test will use Swiss **Clean Boot**, selected with L+A on the
-image banner or Prefer Clean Boot=Yes for this title. This is a source-based
-choice; no console result is claimed.
+The initial source-based choice was Swiss **Clean Boot**, selected with L+A on
+the image banner or Prefer Clean Boot=Yes. The metadata retry later reached the
+GameCube animation and returned to Swiss. The current retry settings below
+supersede this choice.
 
 - `cube/swiss/source/swiss.c:2156-2181` calls device setup with numToPatch=-2,
   shuts down Swiss video and hot-resets. It returns before executable patching,
@@ -136,3 +138,112 @@ ISO ends128 bytes into its last sector; every appended DOL section ends on a
 for this mapping path. Source:
 [r2092 getFragments](https://github.com/emukidid/swiss-gc/blob/v0.6r2092/cube/swiss/source/devices/deviceHandler.c#L226).
 This is a source-level mapping check, not an ODE result.
+
+## Normal Swiss boot retry, 2026-12-06
+
+The metadata retry showed its banner on the console, then Clean Boot played the
+GameCube animation and returned to Swiss without an error. Swiss also wrote a
+`boot.bin` containing the GP2 disc header. The hot-reset path was entered. This
+does not identify whether the reset mapping or the original apploader failed.
+
+The next test keeps image SHA-256 `2a163b9978f470fab7149cf4850a5450b537f498e98e6217cd6788e0dc22d964`
+and changes only `GGPE.ini`: `Prefer Clean Boot=No`, `Disable Hypervisor=Yes`.
+Press A alone. In exact r2092 source:
+
+- [swiss.c:2092-2118](https://github.com/emukidid/swiss-gc/blob/v0.6r2092/cube/swiss/source/swiss.c#L2092)
+  takes the reset branch only for forced or preferred Clean Boot.
+- [deviceHandler-gcloader.c:313-346](https://github.com/emukidid/swiss-gc/blob/v0.6r2092/cube/swiss/source/devices/gcloader/deviceHandler-gcloader.c#L313)
+  returns `EMU_NONE` when the hypervisor is disabled and no patch device is selected.
+- [swiss.c:2461-2463](https://github.com/emukidid/swiss-gc/blob/v0.6r2092/cube/swiss/source/swiss.c#L2461)
+  therefore skips `patch_gcm`, which would select a patch device. Global memory
+  card emulation does not select a patch device on this path.
+- [patcher.c:394-410](https://github.com/emukidid/swiss-gc/blob/v0.6r2092/cube/swiss/source/patcher.c#L394)
+  installs no GCLoader resident binary for `EMU_NONE`.
+- [patcher.c:17745-17749](https://github.com/emukidid/swiss-gc/blob/v0.6r2092/cube/swiss/source/patcher.c#L17745)
+  skips hypervisor hooks for `EMU_NONE`. Ordinary executable/video patches still
+  run. This is not equivalent to Clean Boot.
+- [config.c:1258-1263](https://github.com/emukidid/swiss-gc/blob/v0.6r2092/cube/swiss/source/config/config.c#L1258)
+  parses both choices from the title configuration.
+
+This test distinguishes the reset/apploader route from Swiss's DOL loader.
+The later console test confirmed boot, race start, steering and A items on an original
+wired controller with this configuration. L/R pedals were reported unresponsive.
+That closes the boot investigation, but not the hardware control gate. It does
+not isolate whether reset mapping or the original apploader caused Clean Boot
+to return to Swiss.
+
+## Pedal mapping and stronger short QA, 2026-12-06
+
+The old shim expanded native trigger bytes over all16 JVS bits with no deadzone.
+[Nintendont's native pad reader](https://github.com/FIX94/Nintendont/blob/7a18345/loader/source/ppc/PADReadGC/source/PADReadGC.c#L297)
+discards the low26 trigger counts. The game's pedal calibration uses rest+0x800
+and range0x4000, as shown by the matched `clInputJAMMA.cpp` setters and
+[OpenGP's range notes](https://github.com/OpenGP-dev/OpenGP/blob/41de3d1/docs/triforce.md).
+A native idle value26 previously became0x1A00, which means28.125% pedal after
+that calibration. This can apply the brake while it is released. It is a concrete
+mapping defect, not a measurement of this controller's idle value or proof of the
+sole cause of its console failure.
+
+`shim/pad_input.h` now subtracts the controller's stored origin before clamping
+trigger travel. It follows the explicit30..180 policy in
+[libogc2](https://github.com/extremscorner/libogc2/blob/master/libogc/pad.c),
+then maps pressure into GP2's0x800..0x4800 JVS range. SI command0x41 reads the
+stored L/R origins at reply bytes6/7. Command0x42 is never used. Failed origin
+reads leave analog pedals neutral; digital clicks still give full pressure.
+Disconnect or PAD_GET_ORIGIN invalidates the cache. Steering and items are unchanged.
+The fixed logger records raw triggers, origin, converted game pedals, display-speed
+float and the normal GP idle-assist flag. No input, calibration or physics value
+in game memory is written by this observation.
+
+Normal GP has idle throttle assistance in `RaceScene_RenderPass.cpp:831-858`.
+After four seconds with both pedals below0.1, it can hold full throttle. The
+minigame `clCGameMR.cpp` path is separate. Movement alone cannot prove pedal
+response. The short probe checks neutral jitter, half/full analog R, digital R,
+release R, half/full analog L, digital L, and release L. It waits12 VI calls after each command and requires the
+other pedal to remain zero. The existing race-start, steering and movement
+checks remain. No laps or finish are required.
+
+## FST regression and card allocation, 2026-12-06
+
+The pedal build failed to read FST on the console. It has byte-identical boot
+header and FST contents to the earlier image that booted and raced. The card
+hash matches the tested pedal image. Swiss's error is at the mapped-DVD FST
+read, before it loads the DOL. This does not implicate pedal code.
+
+`diskutil verifyVolume` ran read-only `fsck_msdos -n` and returned0 with no
+reported errors. The mounted FAT driver uses FSKit. It rejected `F_LOG2PHYS_EXT`
+with unsupported45, so the previous file's fragmentation was not measured.
+[Swiss issue954](https://github.com/emukidid/swiss-gc/issues/954) records similar
+CubeODE FST errors after macOS copies. That report supports investigating file
+allocation; it does not prove the cause here.
+
+The retry copies the same pedal ISO with Darwin `F_PREALLOCATE`, flags
+`F_ALLOCATECONTIG|F_ALLOCATEALL`, before writing. The driver granted508952576
+contiguous allocation bytes for the508925952-byte image. The descriptor stays
+open through writing and flushing. Staged and final uncached SHA-256 match.
+`tools/copy_to_ode.py` makes this a required step for subsequent card copies.
+It does not fall back to fragmented allocation. Swiss/boot files are preserved.
+The card-copy retry still requires a console result.
+
+## Origin-aware pedal investigation, 2026-12-06
+
+The FAT-verified8c9140... image boots and races on the console. Steering and
+items work. Speed remained at or below46km/h with R pressed or released. That
+card image still uses the old executable. R gas and L brake match current
+[Dolphin](https://github.com/dolphin-emu/dolphin/blob/3a5b3743b18da3e8f04cbc44f20dc50fbd3a9ef3/Source/Core/Core/HW/Triforce/MarioKartGP.cpp#L49).
+Dolphin's mapped pad values are normalized. Native sensor bytes need origin and
+deadzone handling before conversion. No verified source identifies an exact46km/h limiter.
+
+A private legacy-mapping build with the same read-only telemetry reproduced
+28.125% gas and28.125% brake at raw26/26. With R full and L raw26, actual game
+brake stayed28.125%. L raw0 cleared it. The origin-aware candidate reads0%/0%
+at raw26/26 with origin0. The same R-full input reads100% gas and0% brake.
+Both controlled three-stage checks passed in retail24MiB Dolphin. Evidence:
+`build/evidence/port/m5-pedals-legacy-raw/` and `m5-pedals-fixed-neutral/`.
+
+Actual controller origins remain unmeasured. Actual-C tests cover origins0/26/40/100.
+Dolphin returned origin40 after the normal X+Y+Start combo, but that run was stopped
+before a player race. Its origin query passed; its complete diagnostic failed.
+Pinned Dolphin background GetData calls can consume the one-shot origin request
+before the shim's direct poll. This explains a supported race between readers,
+not a measured hardware failure. No simulator-only workaround is in the shim.

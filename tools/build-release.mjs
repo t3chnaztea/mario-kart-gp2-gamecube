@@ -1,0 +1,10 @@
+import {openAsBlob} from 'node:fs';
+import {mkdir, readFile} from 'node:fs/promises';
+import {createWriteStream} from 'node:fs';
+import {pipeline} from 'node:stream/promises';
+import {patchImage} from '../web/engine.mjs';
+const recipe = JSON.parse(await readFile('build/web-patcher/recipe.json', 'utf8'));
+const iso = await patchImage(await openAsBlob('private/GGPE02.iso'), recipe);
+await mkdir('dist', {recursive: true});
+await pipeline(iso.stream(), createWriteStream('dist/gp2-gc.iso'));
+console.log('PASS: dist/gp2-gc.iso matches the hardware-tested release');

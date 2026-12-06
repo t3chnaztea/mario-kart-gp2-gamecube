@@ -1,0 +1,25 @@
+# Retail disc-container metadata for the first hardware retry.
+# No game code, file offsets or existing FST entry IDs change.
+[[patch]]
+space = "image"
+address = 0x424
+original_word = 0x0051fc00
+new_word = 0x1e511200
+source = "refs/swiss-gc/cube/swiss/source/gcm.c:103-108"
+why = "Point Swiss and the apploader at the relocated FST containing opening.bnr."
+
+[[patch]]
+space = "image"
+address = 0x428
+original_word = 0x0004846b
+new_word = 0x00048600
+source = "refs/swiss-gc/cube/swiss/source/gcm.c:54-71"
+why = "Include the new root entry/name and complete 512-byte padding in FST reads."
+
+[[patch]]
+space = "image"
+address = 0x42c
+original_word = 0x0004846b
+new_word = 0x00048600
+source = "refs/swiss-gc/cube/swiss/source/swiss.c:1087-1107"
+why = "Reserve enough RAM for the enlarged FST."

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Full local M4 acceptance. Original image and hardware card stay read-only.
+# Default QA: start a player race and check controls. Full runs are opt-in.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 -m unittest discover -s tests -p 'test_*.py'
 if [[ "${1:-}" == "--quick" && $# == 1 ]]; then
-  echo 'PASS: local unit checks (full M4 gate skipped)'
+  echo 'PASS: local unit checks (emulator QA skipped)'
   exit 0
 fi
 if [[ "${1:-}" == "--from-evidence" && $# == 4 ]]; then
@@ -13,13 +13,21 @@ if [[ "${1:-}" == "--from-evidence" && $# == 4 ]]; then
   python3 tools/check_m4.py --same-script --prefix "$2" --sync-port "$3" --reference "$4"
   exit 0
 fi
+if [[ $# == 0 || ( "${1:-}" == "--smoke" && $# == 1 ) ]]; then
+  bash tools/build-shim.sh
+  python3 tools/patch.py
+  python3 tools/run_port.py --name "smoke-$(date +%Y%m%d-%H%M%S)" \
+    --seconds 300 --menu-coin --race-smoke
+  echo 'PASS: player race started with steering, throttle and movement (full laps optional)'
+  exit 0
+fi
 races_only=false
 run_id="m4-$(date +%Y%m%d-%H%M%S)"
 if [[ "${1:-}" == "--races-only" && $# == 2 ]]; then
   races_only=true
   run_id="$2"
-elif [[ $# != 0 ]]; then
-  echo 'usage: bash tests/run.sh [--quick | --races-only PREFIX | --from-evidence PREFIX SYNC_PORT REFERENCE]' >&2
+elif [[ "${1:-}" != "--full" || $# != 1 ]]; then
+  echo 'usage: bash tests/run.sh [--quick | --smoke | --full | --races-only PREFIX | --from-evidence PREFIX SYNC_PORT REFERENCE]' >&2
   exit 2
 fi
 bash tools/build-shim.sh

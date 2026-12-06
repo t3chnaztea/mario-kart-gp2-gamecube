@@ -37,7 +37,7 @@ $('patch-form').addEventListener('submit',async e=>{
   clearResults(); $('run').disabled=true; $('image').disabled=true; $('dropzone').disabled=true; $('cancel').hidden=false;
   $('run').textContent='Patching'; $('progress').value=0; $('progress').hidden=false; status('Loading patch');
   let active;
-  try { active=new Worker('./worker.mjs?v=2',{type:'module'}); }
+  try { active=new Worker('./worker.mjs?v=3',{type:'module'}); }
   catch { stop();status('This browser couldn’t start the patcher. Try a current desktop browser.',true);return; }
   worker=active;
   active.onerror=()=>{if(worker!==active)return;stop();status('The patcher stopped. Reload the page and try again in a desktop browser.',true);};
@@ -55,7 +55,7 @@ $('patch-form').addEventListener('submit',async e=>{
       else if(data.type==='complete') {
         stop(); $('progress').value=100;
         $('download').href=downloadURL(data.output);
-        const receipt={inputSha256:recipe.input.sha256,outputSha256:recipe.output.sha256,outputBytes:data.output.size,consoleTested:false};
+        const receipt={inputSha256:recipe.input.sha256,outputSha256:recipe.output.sha256,outputBytes:data.output.size,consoleTested:true};
         $('receipt').href=downloadURL(new Blob([JSON.stringify(receipt,null,2)+'\n'],{type:'application/json'}));
         $('result').hidden=false; status('Done.'); $('result').focus();
       }

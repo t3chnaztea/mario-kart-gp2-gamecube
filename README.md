@@ -14,8 +14,6 @@ and [Sonic CD](https://github.com/t3chnaztea/sonic-cd-saturn) to Sega Saturn.
 GP2 is my first Nintendo game. I grew up loving Mario Kart but never really got
 to experience GP in arcades. This is my chance.
 
-raybarcroft's GP1-on-GameCube post in
-[r/GamecubeHacks](https://www.reddit.com/r/GamecubeHacks/) inspired me to try.
 I picked GP2 for the references: Nintendont's USA patches, OpenGP's USA symbols
 and a matching Japanese decompilation.
 

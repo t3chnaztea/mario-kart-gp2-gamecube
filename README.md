@@ -14,6 +14,8 @@ I've ported [Snatcher](https://github.com/t3chnaztea/snatcher-saturn) and
 GP2 is my first Nintendo game. I grew up loving Mario Kart, but I never really
 got to experience GP in arcades. This is my chance.
 
+[![Mario Kart Arcade GP 2 racing on a GameCube DOL-001: countdown, start and first items](https://github.com/t3chnaztea/mario-kart-gp2-gamecube/releases/download/v1.0.0/mkgp2-gamecube-readme.gif)](https://github.com/t3chnaztea/mario-kart-gp2-gamecube/releases/download/v1.0.0/mkgp2-gamecube-readme.mp4)
+
 The main board in the arcade cabinet is GameCube hardware. The game also
 expects two extra boards for its arcade functions. I'm replacing those boards
 in software on the GameCube's own CPU and patching the original executable to
@@ -162,7 +164,7 @@ for each player.
 **Persistent saves.** Backup RAM survives a warm restart, but it doesn't survive
 power-off. There's no magnetic card, memory-card save or camera support yet.
 
-**Broader coverage.** I've tested the first cup's Yoshi Park 1 race. Other cups,
+**Broader coverage.** The CRT footage shows Pac Mountain, the first round of the Pac-Mile Cup. Other cups,
 characters and modes still need checks. Only the USA build is supported.
 
 ## Credits and source

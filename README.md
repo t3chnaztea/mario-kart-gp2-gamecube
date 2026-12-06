@@ -9,7 +9,7 @@
 ![Players: 1](https://img.shields.io/badge/players-1-8064b8)
 [![License: GPLv2](https://img.shields.io/badge/license-GPLv2-5865a8)](LICENSE)
 
-I've had success porting [Snatcher](https://github.com/t3chnaztea/snatcher-saturn)
+I've ported [Snatcher](https://github.com/t3chnaztea/snatcher-saturn)
 and [Sonic CD](https://github.com/t3chnaztea/sonic-cd-saturn) to Sega Saturn.
 GP2 is my first Nintendo game. I grew up loving Mario Kart but never really got
 to experience GP in arcades. This is my chance.

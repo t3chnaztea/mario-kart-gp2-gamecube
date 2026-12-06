@@ -71,8 +71,8 @@ image stays untouched. [Setup details](docs/setup.md).
 
 ## Try it on a GameCube
 
-My first target is a DOL-001 with CubeODE V1.2, Swiss r2092, GCVideo HDMI and a
-standard controller in port 1. I tested the release on that setup.
+I tested the release on a DOL-001 connected to a CRT through component video.
+I used CubeODE V1.2, Swiss r2092 and an original wired controller in port 1.
 
 1. Build your image and verify its checksum.
 2. Copy the uncompressed ISO to your ODE card. Keep the card's existing folders and settings.

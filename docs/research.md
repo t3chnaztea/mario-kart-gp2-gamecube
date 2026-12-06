@@ -51,7 +51,7 @@ The two statements above conflict on whether the arcade board has 48 MiB. It doe
 ## The console
 
 The initial hardware-test target is a DOL-001 with CubeODE V1.2 and Swiss r2092.
-The selected video connection is GCVideo HDMI. Normal Swiss boot now reaches a
+The console test used component video on a CRT. Normal Swiss boot now reaches a
 race. Steering and A items work. L/R pedals did not respond in that test.
 The SD card must hold an uncompressed ISO. Clean Boot behavior is audited below.
 

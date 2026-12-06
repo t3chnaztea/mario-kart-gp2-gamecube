@@ -3,38 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="description" content="Build the Mario Kart Arcade GP 2 GameCube port from your own USA dump. Your files stay in your browser. Single-player. Hardware testing is pending.">
+  <meta name="description" content="Mario Kart Arcade GP 2 for GameCube. Patch your USA disc image in the browser.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>Mario Kart Arcade GP 2 for GameCube | Easy Patcher</title>
-  <link rel="stylesheet" href="style.css">
+  <title>Mario Kart Arcade GP 2 for GameCube | Patcher</title>
+  <link rel="stylesheet" href="style.css?v=2">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <script type="module" src="app.mjs"></script>
+  <script type="module" src="app.mjs?v=2"></script>
 </head>
 <body>
 <main>
-  <header class="masthead"><a class="brand" href="https://github.com/t3chnaztea">TECH NASTY</a><span>GAMECUBE / FAN PORT</span><a href="https://github.com/t3chnaztea/mario-kart-gp2-gamecube">Source on GitHub</a></header>
+  <header class="masthead"><a class="brand" href="https://github.com/t3chnaztea">TECH NASTY</a><a href="https://github.com/t3chnaztea/mario-kart-gp2-gamecube">GitHub</a></header>
   <img class="banner" src="banner.svg" width="1280" height="320" alt="Mario Kart Arcade GP 2 for GameCube. Unofficial fan port. Single player. GameCube hardware untested.">
   <section class="intro" aria-labelledby="title">
-    <div><p class="eyebrow">EASY PATCHER</p><h1 id="title">Patch your USA dump.</h1><p class="lede">Choose your original disc image. Get a new GameCube ISO.<br class="desktop"> Your game stays on your computer.</p><p class="personal">I've had success porting <a href="https://github.com/t3chnaztea/snatcher-saturn">Snatcher</a> and <a href="https://github.com/t3chnaztea/sonic-cd-saturn">Sonic CD</a> to Sega Saturn. GP2 is my first Nintendo game. I grew up loving Mario Kart but missed GP in arcades. This is my chance.</p><p class="personal">raybarcroft's GP1-on-GameCube post in <a href="https://www.reddit.com/r/GamecubeHacks/">r/GamecubeHacks</a> inspired me to try.</p></div>
-    <p class="build-status"><span class="status-dot" aria-hidden="true"></span><strong>3 races passed in Dolphin</strong><span>24 MiB / single-player</span><span class="hardware">GameCube test pending</span></p>
+    <h1 id="title">Browser patcher</h1>
+    <p>I've had success porting <a href="https://github.com/t3chnaztea/snatcher-saturn">Snatcher</a> and <a href="https://github.com/t3chnaztea/sonic-cd-saturn">Sonic CD</a> to Sega Saturn. GP2 is my first Nintendo game. I grew up loving Mario Kart but missed GP in arcades. This is my chance.</p>
   </section>
-  <div class="workspace">
-    <section class="patcher" aria-labelledby="patcher-title">
-      <div class="panel-title"><h2 id="patcher-title">Build your disc</h2><span>USA ONLY</span></div>
-      <form id="patch-form">
-        <div class="step"><span class="step-number" aria-hidden="true">01</span><div class="step-body"><h3>Choose your original ISO</h3><p id="file-hint">USA build, 503,316,480 bytes. ISO or GCM only. Keep your original.</p>
-          <label class="dropzone" id="dropzone" for="image"><input type="file" id="image" accept=".iso,.gcm" aria-describedby="file-hint"><svg aria-hidden="true" viewBox="0 0 32 32" width="32" height="32"><path d="M7 4h13l5 5v19H7zM20 4v6h5M11 19l5-5 5 5M16 14v10" fill="none" stroke="currentColor" stroke-width="2"/></svg><strong id="file-name">Choose a disc image</strong><span id="file-detail">or drop it here</span></label>
-        </div></div>
-        <div class="step"><span class="step-number" aria-hidden="true">02</span><div class="step-body"><h3>Verify and patch</h3><p>I check the source, apply the patches, then check the finished ISO.</p><div class="actions"><button type="submit" id="run" disabled>Verify and patch</button><button class="secondary" id="cancel" type="button" hidden>Cancel</button></div><progress id="progress" max="100" value="0" aria-label="Patch progress"></progress><p id="status" class="status" role="status" aria-live="polite">Choose your USA dump to start.</p></div></div>
-        <section class="step result" id="result" hidden tabindex="-1" aria-labelledby="result-title"><span class="step-number" aria-hidden="true">03</span><div class="step-body"><h3 id="result-title">Your ISO is ready.</h3><p>The finished image matches the tested build. Save it to your ODE card. In Swiss, hold L and press A at the game banner for Clean Boot.</p><a id="download" class="button" download="gp2-gc.iso">Save GameCube ISO</a><a id="receipt" class="receipt" download="gp2-gc-receipt.json">Save checksum receipt</a><p class="small">508,622,464 bytes. Hardware testing is still pending.</p></div></section>
-      </form>
-      <noscript><p class="notice">This patcher needs JavaScript to read and patch your image locally. You can also use the command-line tools in the repository.</p></noscript>
-    </section>
-    <aside class="guide" aria-labelledby="before-title"><p class="eyebrow">BEFORE YOU START</p><h2 id="before-title">One player.<br>One controller.</h2><p>Use controller port 1. R is gas and menu confirm. L is brake. A fires an item. The arcade cabinet link is disabled.</p><h3>Your files stay here.</h3><p>No uploads, account, analytics or remote fonts. The browser reads your file and makes a separate download.</p><h3>Still a hardware test.</h3><p>Three full races passed in Dolphin at 24 MiB. I haven't run this build on a GameCube yet. Persistent saves aren't implemented.</p><a href="https://github.com/t3chnaztea/mario-kart-gp2-gamecube/blob/main/docs/hardware-test.md">Read the hardware test sheet</a></aside>
-  </div>
-  <details class="technical"><summary>Which dump do I need?</summary><div><p>The USA build dated February 7, 2007, 02:47:24. Header ID: <code>GGPE02</code>. The Japanese build, compressed images and patched dumps won't work.</p><dl><dt>Input bytes</dt><dd>503,316,480</dd><dt>Input MD5</dt><dd><code>70f261a2f10d00c7d77b4fd13307843a</code></dd><dt>Output SHA-256</dt><dd><code>abce4165b54e8e9c7ee7f8d509f2ea348fcbe1dc41d1c5d90a381b9036d4311d</code></dd></dl><p>The browser checks SHA-256 before and after patching. Use a desktop browser. Keep this tab open until your download is ready.</p></div></details>
-  <section class="story" aria-labelledby="story-title"><div><p class="eyebrow">WHY THIS GAME</p><h2 id="story-title">Why GP2 instead of GP1?</h2></div><div><p>GP2 gives me Nintendont's USA patches, OpenGP's USA symbols and a matching Japanese decompilation. Those references let me check the arcade-board behavior and map functions across builds. That's why I started with GP2.</p></div></section>
-  <footer><span>Unofficial fan project. No Nintendo or Namco affiliation.</span><a href="https://github.com/t3chnaztea/mario-kart-gp2-gamecube/blob/main/LICENSE">GPL-2.0-only source</a></footer>
+  <form id="patch-form" aria-label="Patch your ISO">
+    <div class="file-row">
+      <input type="file" id="image" accept=".iso,.gcm" hidden>
+      <button class="file" id="dropzone" type="button"><strong id="file-name">Choose ISO</strong></button>
+      <button type="submit" id="run" disabled>Patch</button>
+      <button class="secondary" id="cancel" type="button" hidden>Cancel</button>
+    </div>
+    <progress id="progress" max="100" value="0" aria-label="Patch progress" hidden></progress>
+    <p id="status" role="status" aria-live="polite" hidden></p>
+    <div class="result" id="result" hidden tabindex="-1" role="region" aria-label="Patched ISO"><a id="download" class="button" download="gp2-gc.iso">Download ISO</a><a id="receipt" download="gp2-gc-receipt.json">Checksum</a></div>
+  </form>
+  <noscript><p>JavaScript is required.</p></noscript>
+  <details class="technical"><summary>Supported dump</summary><dl><dt>Build</dt><dd>USA, <code>GGPE02</code>, February 7, 2007</dd><dt>Bytes</dt><dd>503,316,480</dd><dt>MD5</dt><dd><code>70f261a2f10d00c7d77b4fd13307843a</code></dd></dl></details>
+  <section class="story" aria-labelledby="story-title"><h2 id="story-title">Why GP2?</h2><p>GP2 has Nintendont's USA patches, OpenGP's USA symbols and a matching Japanese decompilation. Those references gave me a starting point.</p></section>
+  <footer><span>Unofficial fan project. No Nintendo or Namco affiliation.</span><a href="https://github.com/t3chnaztea/mario-kart-gp2-gamecube/blob/main/LICENSE">GPL-2.0-only</a></footer>
 </main>
 </body>
 </html>

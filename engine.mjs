@@ -20,8 +20,8 @@ async function decode(part) {
 export async function patchImage(file,recipe,progress=()=>{}) {
   check(recipe?.format===1 && recipe.input && recipe.output && Array.isArray(recipe.patches),'The patch package is invalid.');
   check(file.size===recipe.input.bytes,'Wrong file size. Choose the unmodified USA ISO: 503,316,480 bytes.');
-  progress('Checking your USA dump',0);
-  check(await hashBlob(file,n=>progress('Checking your USA dump',n*44))===recipe.input.sha256,
+  progress('Checking ISO',0);
+  check(await hashBlob(file,n=>progress('Checking ISO',n*44))===recipe.input.sha256,
     'This isn’t the supported USA dump. Its checksum doesn’t match. Use the original ISO, not a compressed or already patched image.');
   const header=new Uint8Array(await file.slice(0,0x2440).arrayBuffer());
   check(header.length===0x2440 && word(header,0x1c)===0xc2339f3d,'The GameCube disc header is invalid.');
@@ -78,11 +78,11 @@ export async function patchImage(file,recipe,progress=()=>{}) {
     parts.push(file.slice(cursor,row.address),row.bytes); cursor=row.address+4;
   }
   parts.push(file.slice(cursor),new Uint8Array(relocation-file.size),dol);
-  progress('Building your GameCube image',48);
+  progress('Patching',48);
   const output=new Blob(parts,{type:'application/octet-stream'});
   check(output.size===recipe.output.bytes,'The finished image has the wrong size.');
-  check(await hashBlob(output,n=>progress('Verifying the finished image',50+n*50))===recipe.output.sha256,
+  check(await hashBlob(output,n=>progress('Checking output',50+n*50))===recipe.output.sha256,
     'The finished image failed verification. No download was created.');
-  progress('Your GameCube image is ready',100);
+  progress('Done',100);
   return output;
 }

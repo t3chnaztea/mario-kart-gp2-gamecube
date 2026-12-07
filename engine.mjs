@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 import {retailContainer} from './container.mjs';
 import {hashBlob} from './sha256.mjs';
+import {applyPrompts} from './prompts.mjs';
 const SHIM_BASE=0x81760000, LOAD_BASE=0x806f0000, BUDGET=0x40000;
 const view = bytes => new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
 const word = (bytes,at) => view(bytes).getUint32(at);
@@ -18,8 +19,20 @@ async function decode(part) {
   check(bytes.length===part.bytes && await hashBlob(new Blob([bytes]))===part.sha256,'The patch package failed its checksum. Reload the page.');
   return bytes;
 }
-export async function patchImage(file,recipe,progress=()=>{}) {
+export const variantKey=({layout='arcade',prompts=false}={})=>layout+(prompts?'+prompts':'');
+function expectedOutput(recipe,options) {
+  const key=variantKey(options);
+  if(key==='arcade') return recipe.output;
+  check(recipe.outputs?.[key],'This option set is not in the patch package.');
+  return recipe.outputs[key];
+}
+// Build without the final checksum gate. Only tools/variant-hashes.mjs calls this directly.
+export async function buildImage(file,recipe,progress=()=>{},options={}) {
+  const layout=options.layout||'arcade', prompts=!!options.prompts;
   check(recipe?.format===1 && recipe.input && recipe.output && Array.isArray(recipe.patches),'The patch package is invalid.');
+  check(layout==='arcade' || recipe.layouts?.[layout],'This controller layout is not in the patch package.');
+  check(!prompts || recipe.prompts?.[layout],'Button prompts are not in the patch package.');
+  const code=layout==='arcade'?recipe:recipe.layouts[layout];
   check(file.size===recipe.input.bytes,'Wrong file size. Choose the unmodified USA ISO: 503,316,480 bytes.');
   progress('Checking ISO',0);
   check(await hashBlob(file,n=>progress('Checking ISO',n*44))===recipe.input.sha256,
@@ -38,20 +51,20 @@ export async function patchImage(file,recipe,progress=()=>{}) {
   }
   check(dolSize>=0x100 && dolSize<=16*1024*1024 && oldOffset+dolSize<=file.size,'The executable is outside the disc.');
   const original=new Uint8Array(await file.slice(oldOffset,oldOffset+dolSize).arrayBuffer());
-  const shim=await decode(recipe.shim), loader=await decode(recipe.loader);
-  check(shim.length>0 && shim.length<=recipe.shim.runtimeBytes && recipe.shim.runtimeBytes<=BUDGET,'The shim exceeds its memory budget.');
+  const shim=await decode(code.shim), loader=await decode(code.loader);
+  check(shim.length>0 && shim.length<=code.shim.runtimeBytes && code.shim.runtimeBytes<=BUDGET,'The shim exceeds its memory budget.');
   check(loader.length>0 && loader.length<=0x100,'The loader exceeds its reserved space.');
   const payloadSize=(0x100+shim.length+31)&~31;
   check(LOAD_BASE+payloadSize<=0x80700000,'The loader exceeds its loading window.');
   const allRegions=[...regions,{addr:word(dolHeader,0xd8),size:word(dolHeader,0xdc)}];
   for(const {addr,size} of allRegions) if(size) {
-    check(!(addr<SHIM_BASE+recipe.shim.runtimeBytes && SHIM_BASE<addr+size),'The shim overlaps game memory.');
+    check(!(addr<SHIM_BASE+code.shim.runtimeBytes && SHIM_BASE<addr+size),'The shim overlaps game memory.');
     check(!(addr<LOAD_BASE+payloadSize && LOAD_BASE<addr+size),'The loader overlaps game memory.');
   }
   const offset=(dolSize+31)&~31;
   const dol=new Uint8Array(offset+payloadSize); dol.set(original);
   const imageRows=[], seen=new Set();
-  for(const row of recipe.patches) {
+  for(const row of prompts?[...recipe.patches,...recipe.prompts[layout].strings]:recipe.patches) {
     check(integer(row.address) && integer(row.original_word) && integer(row.new_word),'A patch value is invalid.');
     const key=`${row.space}:${row.address}`;
     check(!seen.has(key),'The package contains a duplicate patch.'); seen.add(key);
@@ -83,8 +96,14 @@ export async function patchImage(file,recipe,progress=()=>{}) {
   let output=new Blob(parts,{type:'application/octet-stream'});
   if(recipe.banner) output=retailContainer(output,
     new Uint8Array(await output.slice(0x51fc00,0x51fc00+0x4846b).arrayBuffer()),await decode(recipe.banner));
-  check(output.size===recipe.output.bytes,'The finished image has the wrong size.');
-  check(await hashBlob(output,n=>progress('Checking output',50+n*50))===recipe.output.sha256,
+  if(prompts) { progress('Drawing button prompts',49); output=await applyPrompts(output,recipe.prompts[layout]); }
+  return output;
+}
+export async function patchImage(file,recipe,progress=()=>{},options={}) {
+  const expected=expectedOutput(recipe,options);
+  const output=await buildImage(file,recipe,progress,options);
+  check(output.size===expected.bytes,'The finished image has the wrong size.');
+  check(await hashBlob(output,n=>progress('Checking output',50+n*50))===expected.sha256,
     'The finished image failed verification. No download was created.');
   progress('Done',100);
   return output;

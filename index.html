@@ -6,9 +6,9 @@
   <meta name="description" content="Mario Kart Arcade GP 2 for GameCube. Patch your USA disc image in the browser.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Mario Kart Arcade GP 2 for GameCube | Patcher</title>
-  <link rel="stylesheet" href="style.css?v=3">
+  <link rel="stylesheet" href="style.css?v=4">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <script type="module" src="app.mjs?v=3"></script>
+  <script type="module" src="app.mjs?v=4"></script>
 </head>
 <body>
 <main>
@@ -25,6 +25,12 @@
       <button type="submit" id="run" disabled>Patch</button>
       <button class="secondary" id="cancel" type="button" hidden>Cancel</button>
     </div>
+    <fieldset class="options" id="options">
+      <legend>Options</legend>
+      <label><input type="checkbox" id="opt-doubledash" autocomplete="off"> Double Dash controls <span>A gas, B brake, X or Y items</span></label>
+      <label><input type="checkbox" id="opt-prompts" autocomplete="off"> GameCube button prompts <span>Replaces pedal, wheel and camera prompts</span></label>
+      <p class="hint">Leave both off for the hardware-tested build.</p>
+    </fieldset>
     <progress id="progress" max="100" value="0" aria-label="Patch progress" hidden></progress>
     <p id="status" role="status" aria-live="polite" hidden></p>
     <div class="result" id="result" hidden tabindex="-1" role="region" aria-label="Patched ISO"><a id="download" class="button" download="gp2-gc.iso">Download ISO</a><a id="receipt" download="gp2-gc-receipt.json">Checksum</a></div>

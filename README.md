@@ -29,7 +29,7 @@ against the USA executable.
 > [!NOTE]
 > I've tested a single-player race on my GameCube with an original wired controller. R works as the throttle.
 
-[**Open the Easy Patcher**](https://t3chnaztea.github.io/mario-kart-gp2-gamecube/) · [Build from source](#build-from-source) · [Controls](#controls) · [Hardware test](#try-it-on-a-gamecube) · [What I've tested](#what-ive-tested)
+[**Open the Easy Patcher**](https://t3chnaztea.github.io/mario-kart-gp2-gamecube/) · [Build from source](#build-from-source) · [Controls](#controls) · [Hardware test](#try-it-on-a-gamecube) · [Options](#patcher-options) · [What I've tested](#what-ive-tested)
 
 ## What's working
 
@@ -101,6 +101,33 @@ and image SHA-256. If the fault panel appears, photograph the whole screen.
 | Y | Coin input; optional in free play |
 | Hold Z for two seconds from attract | Open the test menu through a warm restart |
 | X in the test menu | Select; Z enters |
+
+## Patcher options
+
+The Easy Patcher has two options. Both are off by default, and with both off
+you get the hardware-tested disc.
+
+- **Double Dash controls.** A for gas, B to brake and cancel, X or Y for items,
+  D-pad Up for coin. The stick, Start and the Z test-menu hold don't change.
+- **GameCube button prompts.** The attract loop, the how-to-play screen, the
+  menu footers and the item screen show GameCube buttons instead of the pedal,
+  wheel and item button. The camera step says there's no camera on GameCube.
+  The prompts match whichever controls you picked.
+
+I drew the buttons and lettering myself, in code. The patcher edits only the
+prompt areas of your own dump's textures. Everything else stays byte for byte.
+
+Each option set has its own checksum, and the patcher checks it. I've raced all
+three option builds in Dolphin at 24 MiB. I haven't tested them on a GameCube
+yet. [Where every prompt lives](docs/button-prompts.md).
+
+From source, add the options to the last step:
+
+```sh
+node tools/build-release.mjs --prompts               # button prompts
+node tools/build-release.mjs --doubledash            # Double Dash controls
+node tools/build-release.mjs --doubledash --prompts  # both
+```
 
 ## What I've tested
 

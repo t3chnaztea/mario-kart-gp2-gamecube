@@ -7,13 +7,18 @@ COPYFILE_DISABLE=1 tar --no-xattrs -C "$ROOT/shim" -cf - entry.S panel.S panel.c
  set -e
  P=/opt/devkitpro/devkitPPC/bin
  mkdir /w && cd /w && tar -xf -
- $P/powerpc-eabi-gcc -mcpu=750 -meabi -mhard-float -msdata=none -ffreestanding -nostdlib -Os -Wall -Wextra -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -Wl,--build-id=none -Wl,-T,link.ld entry.S panel.S panel.c main.c mediaboard.c offline_network.c backup.c baseboard.c card.c jvs.c pad.c reboot.c telemetry.c di_selftest.c -lgcc -o shim.elf
- $P/powerpc-eabi-objcopy -O binary -j .shim shim.elf shim.bin
- $P/powerpc-eabi-nm -n shim.elf > shim.symbols
- $P/powerpc-eabi-gcc -mcpu=750 -meabi -nostdlib -Wl,--just-symbols=shim.elf -Wl,--build-id=none -Wl,-Ttext=0x806f0000 -Wl,-e,shim_load_entry loader.S -o loader.elf
- $P/powerpc-eabi-objcopy -O binary -j .text loader.elf loader.bin
- $P/powerpc-eabi-nm -n loader.elf > loader.symbols
- tar -cf - shim.elf shim.bin shim.symbols loader.elf loader.bin loader.symbols' | tar -C "$ROOT/build/shim" -xf -
+ build() {
+ $P/powerpc-eabi-gcc -mcpu=750 -meabi -mhard-float -msdata=none -ffreestanding -nostdlib -Os -Wall -Wextra -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -Wl,--build-id=none -Wl,-T,link.ld $2 entry.S panel.S panel.c main.c mediaboard.c offline_network.c backup.c baseboard.c card.c jvs.c pad.c reboot.c telemetry.c di_selftest.c -lgcc -o shim$1.elf
+ $P/powerpc-eabi-objcopy -O binary -j .shim shim$1.elf shim$1.bin
+ $P/powerpc-eabi-nm -n shim$1.elf > shim$1.symbols
+ $P/powerpc-eabi-gcc -mcpu=750 -meabi -nostdlib -Wl,--just-symbols=shim$1.elf -Wl,--build-id=none -Wl,-Ttext=0x806f0000 -Wl,-e,shim_load_entry loader.S -o loader$1.elf
+ $P/powerpc-eabi-objcopy -O binary -j .text loader$1.elf loader$1.bin
+ $P/powerpc-eabi-nm -n loader$1.elf > loader$1.symbols
+ }
+ build "" ""
+ build -doubledash -DGP2_LAYOUT_DOUBLEDASH
+ tar -cf - shim.elf shim.bin shim.symbols loader.elf loader.bin loader.symbols \
+   shim-doubledash.elf shim-doubledash.bin shim-doubledash.symbols loader-doubledash.elf loader-doubledash.bin loader-doubledash.symbols' | tar -C "$ROOT/build/shim" -xf -
 python3 - "$ROOT" <<'PY'
 import hashlib, json, sys
 from pathlib import Path
@@ -24,16 +29,23 @@ sources = ['tools/build-shim.sh', 'sources.lock.json']
 sources += sorted(str(p.relative_to(root)) for p in (root / 'shim').iterdir() if p.is_file())
 record = {'source_hashes': {p: digest(root / p) for p in sources},
           'outputs': {p: digest(root / 'build/shim' / p) for p in ('shim.bin', 'loader.bin')}}
-symbols = {parts[2]: int(parts[0], 16) for line in (root / 'build/shim/shim.symbols').read_text().splitlines()
-           if len(parts := line.split()) == 3}
-record['layout'] = {label: symbols[symbol] for label, symbol in
-                    [('data_bytes', '__shim_data_size'), ('bss_bytes', '__shim_bss_size'),
-                     ('runtime_bytes', '__shim_runtime_size')]}
-record['layout']['backup_address'] = symbols['backup']
-loader_symbols = {parts[2]: int(parts[0], 16) for line in (root / 'build/shim/loader.symbols').read_text().splitlines()
-                  if len(parts := line.split()) == 3}
-record['layout'].update({name: loader_symbols[name] for name in ('shim_bss_begin', 'shim_load_ready')})
-assert record['layout']['data_bytes'] == (root / 'build/shim/shim.bin').stat().st_size
+def layout(suffix):
+    symbols = {parts[2]: int(parts[0], 16) for line in (root / f'build/shim/shim{suffix}.symbols').read_text().splitlines()
+               if len(parts := line.split()) == 3}
+    result = {label: symbols[symbol] for label, symbol in
+              [('data_bytes', '__shim_data_size'), ('bss_bytes', '__shim_bss_size'),
+               ('runtime_bytes', '__shim_runtime_size')]}
+    result['backup_address'] = symbols['backup']
+    loader_symbols = {parts[2]: int(parts[0], 16) for line in (root / f'build/shim/loader{suffix}.symbols').read_text().splitlines()
+                      if len(parts := line.split()) == 3}
+    result.update({name: loader_symbols[name] for name in ('shim_bss_begin', 'shim_load_ready')})
+    assert result['data_bytes'] == (root / f'build/shim/shim{suffix}.bin').stat().st_size
+    return result
+record['layout'] = layout('')
+# Optional Double Dash controller layout. Same sources, -DGP2_LAYOUT_DOUBLEDASH.
+record['doubledash'] = {'outputs': {p: digest(root / 'build/shim' / p)
+                                    for p in ('shim-doubledash.bin', 'loader-doubledash.bin')},
+                        'layout': layout('-doubledash')}
 (root / 'build/shim/build.json').write_text(json.dumps(record, indent=2) + '\n')
 PY
 echo 'PASS: freestanding media-board shim built'

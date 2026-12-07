@@ -102,16 +102,45 @@ PEDAL_STAGES = (
     ('L released', 26, 26, False, False, 0, 0),
 )
 
+# Double Dash layout: digital A gas and B brake. The arcade-form commands
+# below pass through translate_layout() on their way to the pipe.
+PEDAL_STAGES_DOUBLEDASH = (
+    ('released', 26, 26, False, False, 0, 0),
+    ('A pressed', 26, 26, True, False, 1, 0),
+    ('A released', 26, 26, False, False, 0, 0),
+    ('B pressed', 26, 26, False, True, 0, 1),
+    ('B released', 26, 26, False, False, 0, 0),
+)
+LAYOUT_PEDAL_STAGES = {'arcade': PEDAL_STAGES, 'doubledash': PEDAL_STAGES_DOUBLEDASH}
+# Pipe button that drives the game's D-pad Up (the coin button) in doubledash
+# runs. The pipe's own D_UP stays reserved for the screenshot hotkey.
+DOUBLEDASH_COIN_PIPE = 'D_DOWN'
+DIGITAL_THRESHOLD = 60 / 255
+
+
+def translate_layout(command, layout):
+    """Map one arcade-layout runner command to the chosen controller layout."""
+    if layout == 'arcade':
+        return [command]
+    words = command.split()
+    button = {'R': 'A', 'L': 'B'}
+    if len(words) == 2 and words[0] in ('PRESS', 'RELEASE') and words[1] in button:
+        return [f'{words[0]} {button[words[1]]}']
+    if len(words) == 3 and words[0] == 'SET' and words[1] in button:
+        return [('PRESS ' if float(words[2]) >= DIGITAL_THRESHOLD else 'RELEASE ') + button[words[1]]]
+    return [command]
+
 
 class PedalProbe:
-    def __init__(self, origin=0):
+    def __init__(self, origin=0, stages=PEDAL_STAGES):
         self.origin = origin
+        self.stages = stages
         self.frame = None
         self.results = []
 
     @property
     def passed(self):
-        return len(self.results) == len(PEDAL_STAGES)
+        return len(self.results) == len(self.stages)
 
     def update(self, data, frame):
         if self.passed:
@@ -121,7 +150,7 @@ class PedalProbe:
             sample = matches[-1] if matches else None
             if sample and int(sample[0]) >= self.frame + 12:
                 gas, brake = [struct.unpack('>f', bytes.fromhex(v))[0] for v in sample[1:]]
-                stage = PEDAL_STAGES[len(self.results)]
+                stage = self.stages[len(self.results)]
                 if all(math.isfinite(v) and abs(v - want) <= .03
                        for v, want in zip((gas, brake), stage[-2:])):
                     self.results.append({'stage': stage[0], 'frame': int(sample[0]),
@@ -133,17 +162,17 @@ class PedalProbe:
                 return []
         if self.passed:
             return []
-        _, right, left, r_click, l_click, _, _ = PEDAL_STAGES[len(self.results)]
+        _, right, left, r_click, l_click, _, _ = self.stages[len(self.results)]
         right, left = min(255, right + self.origin), min(255, left + self.origin)
         self.frame = frame
         return ['RELEASE R', 'RELEASE L', f'SET R {right / 255:.6f}',
                 f'SET L {left / 255:.6f}'] + (['PRESS R'] if r_click else []) + (['PRESS L'] if l_click else [])
 
 
-def race_smoke_evidence(data, driving, pedals=()):
+def race_smoke_evidence(data, driving, pedals=(), stages=PEDAL_STAGES):
     result = race_motion_evidence(data, driving)
     result['checks']['game throttle and brake respond to press and release'] = (
-        [r.get('stage') for r in pedals] == [s[0] for s in PEDAL_STAGES] and
+        [r.get('stage') for r in pedals] == [s[0] for s in stages] and
         all(r.get('passed') for r in pedals))
     result['pedals'] = list(pedals)
     result['passed'] = all(result['checks'].values())
@@ -275,6 +304,8 @@ def main():
                         help='simulate a stored trigger origin through Dolphin\'s X+Y+Start controller command')
     parser.add_argument('--pedal-diagnostic', choices=('fixed', 'legacy'),
                         help='measure game pedals and speed with a simulated released-trigger offset')
+    parser.add_argument('--layout', choices=('arcade', 'doubledash'), default='arcade',
+                        help='controller layout built into --image; translates runner inputs')
     parser.add_argument('--expect', action='append', default=[], help='required log substring; repeat as needed')
     parser.add_argument('--expect-fault', choices=('cpu', 'board'), help='verify and capture an intentional terminal panel')
     args = parser.parse_args()
@@ -288,6 +319,10 @@ def main():
         args.drive = args.menus = True
     if args.trigger_origin is not None:
         args.pipe = True
+        if args.layout != 'arcade':
+            parser.error('trigger-origin checks apply to the arcade layout only')
+    if args.pedal_diagnostic and args.layout != 'arcade':
+        parser.error('the pedal diagnostic applies to the arcade layout only')
     if args.expect_fault:
         args.pipe = True
     if args.finish_race:
@@ -319,6 +354,8 @@ def main():
         pipe.parent.mkdir()
         os.mkfifo(pipe)
         mappings = {f'Buttons/{b}': f'Button {b.upper()}' for b in ('A', 'B', 'X', 'Y', 'Z', 'Start')}
+        if args.layout == 'doubledash':
+            mappings['D-Pad/Up'] = f'Button {DOUBLEDASH_COIN_PIPE}'
         mappings.update({'Triggers/L': 'Button L', 'Triggers/R': 'Button R',
                          'Triggers/L-Analog': 'Axis L +', 'Triggers/R-Analog': 'Axis R +',
                          'Main Stick/Left': 'Axis MAIN X -', 'Main Stick/Right': 'Axis MAIN X +',
@@ -370,7 +407,13 @@ def main():
     origin = args.trigger_origin or 0
     origin_started = False
     origin_ready = args.trigger_origin is None
-    pedal_probe = PedalProbe(origin)
+    pedal_stages = LAYOUT_PEDAL_STAGES[args.layout]
+    pedal_probe = PedalProbe(origin, pedal_stages)
+
+    def write(fd, payload):
+        text = payload.decode()
+        lines = [t for line in text.splitlines() for t in translate_layout(line, args.layout)]
+        return os.write(fd, ('\n'.join(lines) + '\n').encode())
     diagnostic = None
     if args.pedal_diagnostic:
         from pedal_diagnostic import PedalDiagnostic
@@ -425,7 +468,7 @@ def main():
                             raise
                 while pipe_fd is not None and events and time.monotonic() - began >= events[0]['seconds']:
                     event = events.pop(0)
-                    os.write(pipe_fd, (event['command'] + '\n').encode())
+                    write(pipe_fd, (event['command'] + '\n').encode())
                     sent.append({'seconds': time.monotonic() - began, 'command': event['command']})
                 if logfile.exists():
                     data = logfile.read_text(errors='replace')
@@ -439,30 +482,31 @@ def main():
                         if not origin_started:
                             commands = [f'SET R {origin / 255:.6f}', f'SET L {origin / 255:.6f}',
                                         'PRESS X', 'PRESS Y', 'PRESS START']
-                            os.write(pipe_fd, ('\n'.join(commands) + '\n').encode())
+                            write(pipe_fd, ('\n'.join(commands) + '\n').encode())
                             sent.extend({'seconds': now - began, 'command': c} for c in commands)
                             origin_started = True
                         if f'PAD ORIGIN: left={origin} right={origin} valid=1' in data:
                             commands = ['RELEASE X', 'RELEASE Y', 'RELEASE START']
-                            os.write(pipe_fd, ('\n'.join(commands) + '\n').encode())
+                            write(pipe_fd, ('\n'.join(commands) + '\n').encode())
                             sent.extend({'seconds': now - began, 'command': c} for c in commands)
                             origin_ready = True
                     if args.menus and origin_ready and pipe_fd is not None:
                         if menu_release is not None and now >= menu_release[0]:
                             cmd = 'RELEASE ' + menu_release[1]
-                            os.write(pipe_fd, (cmd + '\n').encode())
+                            write(pipe_fd, (cmd + '\n').encode())
                             sent.append({'seconds': now - began, 'frame': frame, 'state': state, 'command': cmd})
                             menu_release = None
                         if not menu_started and state == 4:
                             menu_started = True
                             if args.menu_coin:
-                                os.write(pipe_fd, b'PRESS Y\n')
-                                sent.append({'seconds': now - began, 'frame': frame, 'state': state, 'command': 'PRESS Y'})
-                                menu_release = (now + 0.25, 'Y')
+                                coin = 'Y' if args.layout == 'arcade' else DOUBLEDASH_COIN_PIPE
+                                write(pipe_fd, f'PRESS {coin}\n'.encode())
+                                sent.append({'seconds': now - began, 'frame': frame, 'state': state, 'command': f'PRESS {coin}'})
+                                menu_release = (now + 0.25, coin)
                                 menu_next = now + 1
                         if (menu_started and menu_release is None and now >= menu_next and
                             state in {2,4,9,11,13,15,19,21,27,37} and not last_drive_wait):
-                            os.write(pipe_fd, b'PRESS R\n')
+                            write(pipe_fd, b'PRESS R\n')
                             sent.append({'seconds': now - began, 'frame': frame, 'state': state, 'command': 'PRESS R'})
                             menu_release = (now + 0.25, 'R')
                             menu_next = now + 2
@@ -481,18 +525,18 @@ def main():
                                 steering = [c for c in observation['commands'] if c.startswith('SET MAIN ')]
                                 observation['commands'] = steering + diagnostic.update(data, last_drive_wait)
                             for command_text in observation['commands']:
-                                os.write(pipe_fd, (command_text + '\n').encode())
+                                write(pipe_fd, (command_text + '\n').encode())
                                 sent.append({'seconds': time.monotonic() - began,
                                              'frame': last_drive_wait, 'command': command_text})
                             driving.append(observation)
                     if diagnostic and diagnostic.done:
                         break
-                    if args.race_smoke and race_smoke_evidence(data, driving, pedal_probe.results)['passed']:
+                    if args.race_smoke and race_smoke_evidence(data, driving, pedal_probe.results, pedal_stages)['passed']:
                         if result_capture_at is None:
-                            os.write(pipe_fd, b'PRESS D_UP\n')
+                            write(pipe_fd, b'PRESS D_UP\n')
                             result_capture_at = now
                         if now - result_capture_at >= 0.25:
-                            os.write(pipe_fd, b'RELEASE D_UP\n')
+                            write(pipe_fd, b'RELEASE D_UP\n')
                             captures = [p for p in (user / 'ScreenShots').rglob('*.png')
                                         if p.stat().st_mtime >= time.time() - (now - result_capture_at) - 0.1]
                             if captures:
@@ -506,10 +550,10 @@ def main():
                             result_ready_at = now + 3.0
                             result_state = state
                         if now >= result_ready_at and result_capture_at is None:
-                            os.write(pipe_fd, b'PRESS D_UP\n')
+                            write(pipe_fd, b'PRESS D_UP\n')
                             result_capture_at = now
                         if result_capture_at is not None and now - result_capture_at >= 0.25:
-                            os.write(pipe_fd, b'RELEASE D_UP\n')
+                            write(pipe_fd, b'RELEASE D_UP\n')
                             captures = list((user / 'ScreenShots').rglob('*.png'))
                             captures = [p for p in captures if p.stat().st_mtime >= time.time() - (now - result_capture_at) - 0.1]
                             if captures and result_screenshot is None:
@@ -544,19 +588,19 @@ def main():
                         if fault_ready_at is None:
                             fault_ready_at = now
                         if now - fault_ready_at >= 1 and fault_screenshot is None:
-                            os.write(pipe_fd, b'PRESS D_UP\n')
+                            write(pipe_fd, b'PRESS D_UP\n')
                             fault_screenshot = ''
                         if now - fault_ready_at >= 2:
                             captures = [p for p in (user / 'ScreenShots').rglob('*.png')
                                         if p.stat().st_mtime >= time.time() - (now - fault_ready_at) - 0.1]
                             if captures:
-                                os.write(pipe_fd, b'RELEASE D_UP\n')
+                                write(pipe_fd, b'RELEASE D_UP\n')
                                 fault_screenshot = str(max(captures, key=lambda p: p.stat().st_mtime).relative_to(output))
                                 break
                         # CPU-only static screens emit no GX frame-end event.
                         # FrameDumper.cpp flushes their pending readback on stop.
                         if now - fault_ready_at >= 4:
-                            os.write(pipe_fd, b'RELEASE D_UP\n')
+                            write(pipe_fd, b'RELEASE D_UP\n')
                             break
                     if (args.expect and not args.expect_fault and not args.race_smoke and all(token in data for token in required) and
                         (backup_resumed_at is None or time.monotonic() - backup_resumed_at >= 0.5)):
@@ -656,7 +700,7 @@ def main():
     if args.backup_snapshot:
         checks['exported operator backup after full startup'] = backup_result
     if args.race_smoke:
-        smoke = race_smoke_evidence(data, driving, pedal_probe.results)
+        smoke = race_smoke_evidence(data, driving, pedal_probe.results, pedal_stages)
         smoke['checks']['race-start screenshot captured'] = result_screenshot is not None
         smoke['passed'] = all(smoke['checks'].values())
         smoke['screenshot'] = result_screenshot
@@ -687,6 +731,7 @@ def main():
     (output / 'build-manifest.json').write_text(json.dumps(build, indent=2) + '\n')
     result = {'checks': checks, 'passed': all(checks.values()), 'returncode': process.returncode,
               'image_sha256': actual_sha, 'mode': 'retail GameCube, 24 MiB',
+              'controller_layout': args.layout,
               'runner_error': debug_error}
     (output / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     for token, passed in checks.items():

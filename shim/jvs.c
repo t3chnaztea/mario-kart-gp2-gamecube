@@ -8,6 +8,22 @@ static uint8_t sense = 0xff;
 static uint16_t coins[2];
 static uint16_t old_buttons;
 static uint32_t logged;
+/* Optional Double Dash layout, compiled only into shim-doubledash.bin:
+ * A gas, B brake and cancel, X or Y item, D-pad Up coin. The default arcade
+ * compile keeps the hardware-tested mapping unchanged. */
+#ifdef GP2_LAYOUT_DOUBLEDASH
+#define COIN_BUTTON 0x08
+#define ITEM_BUTTONS 0x0c00
+#define GAS_VALUE() ((shim_pad.buttons & 0x100) ? 0x4800u : 0u)
+#define BRAKE_VALUE() ((shim_pad.buttons & 0x200) ? 0x4800u : 0u)
+#else
+#define COIN_BUTTON 0x800
+#define ITEM_BUTTONS 0x100
+#define GAS_VALUE() shim_pad_pedal(shim_pad.right, shim_pad.buttons & 0x20, \
+    shim_pad.origin.right, shim_pad.origin.valid)
+#define BRAKE_VALUE() shim_pad_pedal(shim_pad.left, shim_pad.buttons & 0x40, \
+    shim_pad.origin.left, shim_pad.origin.valid)
+#endif
 /* Pinned Dolphin Common/BitUtils.h:250 and MarioKartGP.cpp:53-59.
  * ExpandValue extends the source LSB, rather than repeating the whole byte.
  * In particular neutral128 becomes0x8000, not0x8080. */
@@ -35,7 +51,7 @@ unsigned shim_jvs_reply(const uint8_t *wire, unsigned size, uint8_t *out, unsign
     for (unsigned i = 0; i < n - 1; ++i) sum += request[i];
     if ((uint8_t)sum != request[n - 1]) shim_board_fail("JVS checksum", sum);
     if (request[0] != 0xff && request[0] != node_address) return 0;
-    if ((shim_pad.buttons & 0x800) && !(old_buttons & 0x800)) ++coins[0]; /* Y: coin */
+    if ((shim_pad.buttons & COIN_BUTTON) && !(old_buttons & COIN_BUTTON)) ++coins[0];
     old_buttons = shim_pad.buttons;
     unsigned used = 0, p = 2;
     append(response, &used, 1); /* transaction status */
@@ -72,7 +88,7 @@ unsigned shim_jvs_reply(const uint8_t *wire, unsigned size, uint8_t *out, unsign
                         if (shim_pad.buttons & 0x1000) value |= 0x80;
                         if (shim_pad.buttons & 0x400) value |= 0x40;
                     } else if (!player && b == 1) {
-                        if (shim_pad.buttons & 0x100) value |= 0x20;
+                        if (shim_pad.buttons & ITEM_BUTTONS) value |= 0x20;
                         if (shim_pad.buttons & 0x200) value |= 2;
                     }
                     append(response, &used, value);
@@ -95,10 +111,8 @@ unsigned shim_jvs_reply(const uint8_t *wire, unsigned size, uint8_t *out, unsign
             for (unsigned i = 0; i < count; ++i) {
                 unsigned value = 0;
                 if (i == 0) value = expand_analog(shim_pad.x);
-                else if (i == 1) value = shim_pad_pedal(shim_pad.right, shim_pad.buttons & 0x20,
-                    shim_pad.origin.right, shim_pad.origin.valid);
-                else if (i == 2) value = shim_pad_pedal(shim_pad.left, shim_pad.buttons & 0x40,
-                    shim_pad.origin.left, shim_pad.origin.valid);
+                else if (i == 1) value = GAS_VALUE();
+                else if (i == 2) value = BRAKE_VALUE();
                 append(response, &used, value >> 8); append(response, &used, value);
             }
             break;

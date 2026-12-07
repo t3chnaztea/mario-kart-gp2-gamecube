@@ -65,7 +65,10 @@ def add_shim(dol, blob, loader, runtime_size=None):
     return slot
 
 
-def build(image, output, di_selftest=False, fault_test=None):
+LAYOUTS = ('arcade', 'doubledash')
+
+
+def build(image, output, di_selftest=False, fault_test=None, *, layout='arcade'):
     if digest(image, 'md5') != EXPECTED_MD5:
         raise ValueError('unsupported image MD5')
     output = output.resolve()
@@ -80,9 +83,21 @@ def build(image, output, di_selftest=False, fault_test=None):
         raise ValueError('shim sources changed; run tools/build-shim.sh before patching')
     if record['outputs'] != {p: digest(ROOT / 'build/shim' / p) for p in ('shim.bin', 'loader.bin')}:
         raise ValueError('compiled shim bytes changed; run tools/build-shim.sh before patching')
-    blob = bytearray((ROOT / 'build/shim/shim.bin').read_bytes())
-    loader = (ROOT / 'build/shim/loader.bin').read_bytes()
-    layout = record['layout']
+    if layout not in LAYOUTS:
+        raise ValueError('unknown controller layout')
+    if layout != 'arcade' and (di_selftest or fault_test):
+        raise ValueError('diagnostic images use the arcade layout')
+    suffix = '' if layout == 'arcade' else '-' + layout
+    variant = record if layout == 'arcade' else record.get(layout)
+    if not variant:
+        raise ValueError(f'no {layout} shim build; run tools/build-shim.sh before patching')
+    names = (f'shim{suffix}.bin', f'loader{suffix}.bin')
+    if variant['outputs'] != {p: digest(ROOT / 'build/shim' / p) for p in names}:
+        raise ValueError('compiled shim bytes changed; run tools/build-shim.sh before patching')
+    controller_layout = layout
+    blob = bytearray((ROOT / 'build/shim' / names[0]).read_bytes())
+    loader = (ROOT / 'build/shim' / names[1]).read_bytes()
+    layout = variant['layout']
     if layout['data_bytes'] != len(blob) or layout['runtime_bytes'] != len(blob) + layout['bss_bytes']:
         raise ValueError('compiled shim layout is inconsistent')
     rows = tomllib.loads((ROOT / 'patches/m1.toml').read_text())['patch']
@@ -163,6 +178,8 @@ def build(image, output, di_selftest=False, fault_test=None):
                 'dol_text_slot': slot, 'dol_image_offset': hex(new_offset),
                 'output_sha256': digest(output), 'output_bytes': output.stat().st_size,
                 'patches': rows}
+    if controller_layout != 'arcade':
+        manifest['controller_layout'] = controller_layout
     serialized = json.dumps(manifest, indent=2) + '\n'
     (ROOT / 'build/build-manifest.json').write_text(serialized)
     output.with_suffix('.manifest.json').write_text(serialized)
@@ -175,10 +192,12 @@ def main():
     parser.add_argument('--output', type=Path)
     parser.add_argument('--di-selftest', action='store_true', help='isolated diagnostic image; no gameplay')
     parser.add_argument('--fault-test', choices=('cpu', 'board'), help='forced terminal fault diagnostic; no gameplay')
+    parser.add_argument('--layout', choices=LAYOUTS, default='arcade',
+                        help='controller layout; doubledash = A gas, B brake, X/Y item, D-pad Up coin')
     args = parser.parse_args()
     try:
         output = args.output or ROOT / (f'build/gp2-fault-{args.fault_test}.iso' if args.fault_test else 'build/gp2-di-selftest.iso' if args.di_selftest else 'dist/gp2-gc.iso')
-        manifest = build(args.input, output, args.di_selftest, args.fault_test)
+        manifest = build(args.input, output, args.di_selftest, args.fault_test, layout=args.layout)
     except (ValueError, OSError) as exc:
         print(f'FAIL: {exc}', file=sys.stderr)
         return 1

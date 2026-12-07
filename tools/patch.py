@@ -68,7 +68,7 @@ def add_shim(dol, blob, loader, runtime_size=None):
 LAYOUTS = ('arcade', 'doubledash')
 
 
-def build(image, output, di_selftest=False, fault_test=None, *, layout='arcade'):
+def build(image, output, di_selftest=False, fault_test=None, *, layout='arcade', prompts=False):
     if digest(image, 'md5') != EXPECTED_MD5:
         raise ValueError('unsupported image MD5')
     output = output.resolve()
@@ -85,8 +85,8 @@ def build(image, output, di_selftest=False, fault_test=None, *, layout='arcade')
         raise ValueError('compiled shim bytes changed; run tools/build-shim.sh before patching')
     if layout not in LAYOUTS:
         raise ValueError('unknown controller layout')
-    if layout != 'arcade' and (di_selftest or fault_test):
-        raise ValueError('diagnostic images use the arcade layout')
+    if (layout != 'arcade' or prompts) and (di_selftest or fault_test):
+        raise ValueError('diagnostic images use the default options')
     suffix = '' if layout == 'arcade' else '-' + layout
     variant = record if layout == 'arcade' else record.get(layout)
     if not variant:
@@ -108,6 +108,9 @@ def build(image, output, di_selftest=False, fault_test=None, *, layout='arcade')
     if (ROOT / 'patches/m4.toml').exists():
         rows += tomllib.loads((ROOT / 'patches/m4.toml').read_text())['patch']
     rows += tomllib.loads((ROOT / 'patches/m5.toml').read_text())['patch']
+    if prompts:
+        import prompts as prompt_patch
+        rows += prompt_patch.dol_rows(controller_layout)
     if fault_test:
         if di_selftest:
             raise ValueError('choose only one diagnostic mode')
@@ -162,6 +165,9 @@ def build(image, output, di_selftest=False, fault_test=None, *, layout='arcade')
         for row in image_rows:
             dst.seek(row['address'])
             dst.write(struct.pack('>I', row['new_word']))
+    prompt_files = None
+    if prompts:
+        prompt_files = prompt_patch.apply_to_image(temporary, controller_layout)
     temporary.replace(output)
     result = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True)
     sources = ['tools/patch.py', 'tools/inspect_image.py', 'tools/build-shim.sh', 'sources.lock.json']
@@ -180,6 +186,9 @@ def build(image, output, di_selftest=False, fault_test=None, *, layout='arcade')
                 'patches': rows}
     if controller_layout != 'arcade':
         manifest['controller_layout'] = controller_layout
+    if prompts:
+        manifest['button_prompts'] = prompt_files
+        manifest['source_hashes'].update({p: digest(ROOT / p) for p in ('tools/prompts.py', 'tools/glyphs.py', 'tools/tpl.py')})
     serialized = json.dumps(manifest, indent=2) + '\n'
     (ROOT / 'build/build-manifest.json').write_text(serialized)
     output.with_suffix('.manifest.json').write_text(serialized)
@@ -194,10 +203,11 @@ def main():
     parser.add_argument('--fault-test', choices=('cpu', 'board'), help='forced terminal fault diagnostic; no gameplay')
     parser.add_argument('--layout', choices=LAYOUTS, default='arcade',
                         help='controller layout; doubledash = A gas, B brake, X/Y item, D-pad Up coin')
+    parser.add_argument('--prompts', action='store_true', help='GameCube button prompts in place of arcade cabinet prompts')
     args = parser.parse_args()
     try:
         output = args.output or ROOT / (f'build/gp2-fault-{args.fault_test}.iso' if args.fault_test else 'build/gp2-di-selftest.iso' if args.di_selftest else 'dist/gp2-gc.iso')
-        manifest = build(args.input, output, args.di_selftest, args.fault_test, layout=args.layout)
+        manifest = build(args.input, output, args.di_selftest, args.fault_test, layout=args.layout, prompts=args.prompts)
     except (ValueError, OSError) as exc:
         print(f'FAIL: {exc}', file=sys.stderr)
         return 1

@@ -90,3 +90,9 @@ footer { display: flex; align-items: center; justify-content: space-between; gap
   dd { margin-bottom: 12px; }
   footer { align-items: flex-start; flex-direction: column; gap: 8px; font-size: 13px; }
 }
+
+.options{border:1px solid #3a3f5c;border-radius:8px;margin:14px 0 0;padding:10px 14px}
+.options legend{padding:0 6px;font-weight:600}
+.options label{display:block;margin:6px 0;cursor:pointer}
+.options label span{display:block;margin-left:26px;opacity:.75;font-size:.9em}
+.options .hint{margin:8px 0 0;opacity:.75;font-size:.9em}

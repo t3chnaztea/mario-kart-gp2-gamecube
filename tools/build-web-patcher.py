@@ -15,6 +15,12 @@ from patch import digest
 
 INPUT_SHA = 'a7aba11a4fcb8c03dd3dcc529c07184a6bffe04201c958f3b388fed6bcfc642f'
 OUTPUT_SHA = '9a3b6fdfb0b9a79be15179f18a5f6ac69aeda114ef6b94b035c5257064307134'
+# Optional variants, off by default. Filled from tools/variant-hashes.mjs after review.
+OUTPUTS = {
+    'arcade+prompts': {'bytes': 508657664, 'sha256': 'b471f6470b77187cd7a71413ea8fc6abe28e521456c8bf45afa95fac2983f613'},
+    'doubledash': {'bytes': 508657664, 'sha256': '2311f1492e7c9d6d79a92c36f61b54a95dd842f092ab0a96969f8197254ffa8b'},
+    'doubledash+prompts': {'bytes': 508657664, 'sha256': '3162180de4ffa7d8cf20aa83d8a78df80a8653b4720ea2ebd5bb7ec205f7df1b'},
+}
 
 
 def stage():
@@ -39,21 +45,36 @@ def stage():
         recipe[name] = {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(),
                         'base64': base64.b64encode(data).decode('ascii')}
     recipe['shim']['runtimeBytes'] = record['layout']['runtime_bytes']
+    dd = record.get('doubledash')
+    if not dd or dd['outputs'] != {p: digest(ROOT / 'build/shim' / p) for p in ('shim-doubledash.bin', 'loader-doubledash.bin')}:
+        raise ValueError('Double Dash shim missing or changed; run tools/build-shim.sh')
+    layout = {}
+    for name in ('shim', 'loader'):
+        data = (ROOT / f'build/shim/{name}-doubledash.bin').read_bytes()
+        layout[name] = {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(),
+                        'base64': base64.b64encode(data).decode('ascii')}
+    layout['shim']['runtimeBytes'] = dd['layout']['runtime_bytes']
+    recipe['layouts'] = {'doubledash': layout}
+    import prompts
+    recipe['prompts'] = {name: prompts.recipe(name) for name in prompts.LAYOUTS}
+    recipe['outputs'] = OUTPUTS
     from prepare_ode_retry import banner
     art = bytearray(banner())
     text = b'Experimental GameCube port\nSingle player. Clean Boot required.'
     art[-128:] = text.ljust(128, b'\0')
     recipe['banner'] = {'bytes': len(art), 'sha256': hashlib.sha256(art).hexdigest(),
                         'base64': base64.b64encode(art).decode('ascii')}
-    recipe['sourceHashes'] = {p: digest(ROOT / p) for p in sources}
+    recipe['sourceHashes'] = {p: digest(ROOT / p) for p in sources + ['tools/prompts.py', 'tools/glyphs.py', 'tools/tpl.py']}
     site = ROOT / 'build/web-patcher'
     site.mkdir(parents=True, exist_ok=True)
-    for name in ('index.html', 'style.css', 'favicon.svg', 'app.mjs', 'worker.mjs', 'container.mjs', 'engine.mjs', 'sha256.mjs'):
+    for name in ('index.html', 'style.css', 'favicon.svg', 'app.mjs', 'worker.mjs', 'container.mjs', 'engine.mjs', 'sha256.mjs',
+                 'prompts.mjs', 'vendor/pako.esm.mjs', 'vendor/pako-LICENSE'):
+        (site / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / 'web' / name, site / name)
     shutil.copyfile(ROOT / 'docs/media/banner.svg', site / 'banner.svg')
     (site / 'recipe.json').write_text(json.dumps(recipe, sort_keys=True, separators=(',', ':')) + '\n')
     (site / '.nojekyll').write_text('')
-    print('PASS: browser patcher staged at build/web-patcher; only project-built shim/loader and numeric patch rows')
+    print('PASS: browser patcher staged at build/web-patcher; only project-built shim/loader, numeric patch rows and own prompt art')
 
 
 if __name__ == '__main__':

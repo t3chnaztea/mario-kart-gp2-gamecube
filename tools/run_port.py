@@ -299,6 +299,8 @@ def main():
     parser.add_argument('--menus', action='store_true', help='pulse gas to confirm default menu choices after attract starts')
     parser.add_argument('--menu-coin', action='store_true', help='send one virtual coin before menu pulses for reference parity')
     parser.add_argument('--finish-race', action='store_true', help='require three laps, a goal and a captured results screen, then exit')
+    parser.add_argument('--card', choices=('create', 'load'), help='script the optional card flow through normal controller inputs')
+    parser.add_argument('--card-session', action='store_true', help='MC1: after the race, verify eject, another game, test-menu restart and RAM-card reload')
     parser.add_argument('--race-smoke', action='store_true', help='stop after a player race starts with steering/throttle and kart movement')
     parser.add_argument('--trigger-origin', type=int, choices=range(71), metavar='0..70',
                         help='simulate a stored trigger origin through Dolphin\'s X+Y+Start controller command')
@@ -309,6 +311,10 @@ def main():
     parser.add_argument('--expect', action='append', default=[], help='required log substring; repeat as needed')
     parser.add_argument('--expect-fault', choices=('cpu', 'board'), help='verify and capture an intentional terminal panel')
     args = parser.parse_args()
+    if args.card:
+        args.menus = True
+    if args.card_session and not (args.card == 'create' and args.finish_race):
+        parser.error('--card-session requires --card create --finish-race')
     if args.race_smoke and args.finish_race:
         parser.error('choose the race-start check or full race, not both')
     if args.race_smoke:
@@ -344,6 +350,8 @@ def main():
         parser.error('use a single directory name and positive timeout')
     output = ROOT / 'build/evidence/port' / args.name
     output.mkdir(parents=True, exist_ok=False)
+    runner_source = Path(__file__).read_bytes()
+    (output / 'runner.py').write_bytes(runner_source)
     user = output / 'user'
     config = user / 'Config'
     config.mkdir(parents=True)
@@ -387,6 +395,8 @@ def main():
                 'Interface.UsePanicHandlers': 'False', 'Interface.ConfirmStop': 'False'}
     settings['Input.BackgroundInput'] = 'True'
     settings['Display.Fullscreen'] = 'False'
+    if args.card:
+        settings['Display.RenderWindowAutoSize'] = 'True'
     settings['General.HotkeysRequireFocus'] = 'False'
     if args.dump_audio:
         settings['DSP.DumpAudio'] = 'True'
@@ -433,6 +443,12 @@ def main():
     fault_screenshot = None
     fault_dumped = False
     fault_symbols = {}
+    card_screens = {}
+    card_capture = None
+    card_session = None
+    if args.card_session:
+        from card_session import CardRamSession
+        card_session = CardRamSession()
     with tempfile.TemporaryDirectory(prefix='gp2-port-') as temporary, (output / 'console.log').open('w') as console:
         if args.poison_bss or args.backup_snapshot or args.expect_fault:
             command.extend(['-C', 'Dolphin.Interface.DebugModeEnabled=True',
@@ -479,6 +495,49 @@ def main():
                     states = re.findall(r'RUN: wait=(\d+) state=(\d+)', data[-65536:])
                     frame, state = map(int, states[-1]) if states else (0, 0)
                     now = time.monotonic()
+                    if card_session and pipe_fd is not None:
+                        for text in card_session.update(data, now, race_goal is not None, card_screens):
+                            write(pipe_fd, (text + '\n').encode())
+                            sent.append({'seconds': now - began, 'frame': frame,
+                                         'command': text, 'card_session_phase': card_session.phase})
+                        if card_session.done:
+                            break
+                    if args.card:
+                        if card_capture:
+                            label, requested, previous, pressed = card_capture
+                            if pressed is None and now - requested >= 1.5:
+                                write(pipe_fd, b'PRESS D_UP\n')
+                                pressed = now
+                                card_capture = (label, requested, previous, pressed)
+                            if pressed is not None and now - pressed >= 0.25:
+                                write(pipe_fd, b'RELEASE D_UP\n')
+                                for capture in sorted((user / 'ScreenShots').rglob('*.png')):
+                                    if capture in previous:
+                                        continue
+                                    png = capture.read_bytes()
+                                    if (len(png) >= 32 and png[:8] == b'\x89PNG\r\n\x1a\n' and
+                                        png.endswith(b'IEND\xaeB`\x82') and
+                                        struct.unpack('>I', png[16:20])[0] >= 320):
+                                        target = output / f'card-{label}.png'
+                                        target.write_bytes(png)
+                                        card_screens[label] = target.name
+                                        card_capture = None
+                                        break
+                            if card_capture and now - requested > 10:
+                                raise RuntimeError(f'Dolphin did not finish the {label} screenshot')
+                        flow = re.findall(r'CARD FLOW: wait=(\d+) stage=(\d+) page=(\d+)', data)
+                        if flow and state == 9 and pipe_fd is not None:
+                            card_wait, stage, page = map(int, flow[-1])
+                            label = 'name-entry' if stage == 2 else 'card-check' if stage == 3 else None
+                            if label and card_session:
+                                label = card_session.label(label)
+                            if label and label not in card_screens and card_capture is None:
+                                previous = set((user / 'ScreenShots').rglob('*.png'))
+                                card_capture = (label, now, previous, None)
+                        if (card_session and card_session.capture and
+                            card_session.capture not in card_screens and card_capture is None):
+                            previous = set((user / 'ScreenShots').rglob('*.png'))
+                            card_capture = (card_session.capture, now, previous, None)
                     if not origin_ready and pipe_fd is not None:
                         if not origin_started:
                             commands = [f'SET R {origin / 255:.6f}', f'SET L {origin / 255:.6f}',
@@ -491,7 +550,8 @@ def main():
                             write(pipe_fd, ('\n'.join(commands) + '\n').encode())
                             sent.extend({'seconds': now - began, 'command': c} for c in commands)
                             origin_ready = True
-                    if args.menus and origin_ready and pipe_fd is not None:
+                    if (args.menus and origin_ready and pipe_fd is not None and
+                        (card_session is None or card_session.allow_menus)):
                         if menu_release is not None and now >= menu_release[0]:
                             cmd = 'RELEASE ' + menu_release[1]
                             write(pipe_fd, (cmd + '\n').encode())
@@ -506,12 +566,15 @@ def main():
                                 menu_release = (now + 0.25, coin)
                                 menu_next = now + 1
                         if (menu_started and menu_release is None and now >= menu_next and
-                            state in {2,4,9,11,13,15,19,21,27,37} and not last_drive_wait):
+                            state in {2,4,9,11,13,15,19,21,27,37} and
+                            (not last_drive_wait or (card_session and card_session.phase in ('second', 'warm_load'))) and
+                            card_capture is None):
                             write(pipe_fd, b'PRESS R\n')
                             sent.append({'seconds': now - began, 'frame': frame, 'state': state, 'command': 'PRESS R'})
                             menu_release = (now + 0.25, 'R')
                             menu_next = now + 2
-                    if args.drive and origin_ready and pipe_fd is not None:
+                    if (args.drive and origin_ready and pipe_fd is not None and
+                        (card_session is None or card_session.allow_drive)):
                         observation = drive_commands(data, last_drive_wait, origin)
                         if observation:
                             last_drive_wait = observation['frame']
@@ -546,7 +609,7 @@ def main():
                     # clResult keeps sync state45; 46/47 are not a reliable
                     # results identifier. The guarded factory hook observes
                     # the real result scene without changing its behavior.
-                    if args.finish_race and race_goal and 'RESULT: scene created ' in data:
+                    if args.finish_race and race_goal and not post_capture_heap and 'RESULT: scene created ' in data:
                         if result_ready_at is None:
                             result_ready_at = now + 3.0
                             result_state = state
@@ -563,9 +626,11 @@ def main():
                             # The exact counter lives in the shim. Require a
                             # report after the saved results frame, so late
                             # results allocations cannot fall outside evidence.
-                            if screenshot_log_end is not None and 'HEAP: ' in data[screenshot_log_end:]:
+                            if (screenshot_log_end is not None and 'HEAP: ' in data[screenshot_log_end:] and
+                                (not args.card or 'CARD: write 69 crc=' in data)):
                                 post_capture_heap = True
-                                break
+                                if card_session is None:
+                                    break
                     if args.expect_fault and 'PANEL: ready ' in data:
                         if not fault_dumped:
                             stop = remote.receive()
@@ -700,6 +765,38 @@ def main():
         checks['captured attract audio contains nonzero DSP PCM'] = audio_result is True
     if args.backup_snapshot:
         checks['exported operator backup after full startup'] = backup_result
+    if args.card:
+        checks['card name entry reached' if args.card == 'create' else 'saved card check reached'] = (
+            'name-entry' in card_screens if args.card == 'create' else 'card-check' in card_screens)
+        checks['software card dispensed' if args.card == 'create' else 'software card read'] = (
+            'CARD: dispense' in data if args.card == 'create' else 'CARD: read 69 crc=' in data)
+        if args.finish_race:
+            checks['result card written'] = 'CARD: write 69 crc=' in data
+        minima = [int(v) for v in re.findall(r'HEAP: minimum=(\d+)', data)]
+        checks['card session heap exceeds 512 KiB'] = bool(minima) and min(minima) > 524288
+        (output / 'card-screens.json').write_text(json.dumps(card_screens, indent=2) + '\n')
+        if card_session:
+            session_result = card_session.result()
+            checks['RAM card survives eject, another game and test-menu warm restart'] = session_result['passed']
+            (output / 'card-session.json').write_text(json.dumps(session_result, indent=2) + '\n')
+            chunks = re.findall(r'CARD: track=0 offset=(\d+) data=([0-9a-f]+)', data)
+            track = bytearray(69)
+            found = set()
+            for offset, hexdata in chunks:
+                offset, chunk = int(offset), bytes.fromhex(hexdata)
+                if offset in (0, 24, 48) and offset + len(chunk) <= 69:
+                    track[offset:offset + len(chunk)] = chunk
+                    found.add(offset)
+            checks['saved track dumped from RAM'] = found == {0, 24, 48}
+            if checks['saved track dumped from RAM']:
+                (output / 'ram-card.bin').write_bytes(track)
+                from memcard import check_card
+                try:
+                    card_format = check_card(track)
+                    checks['RAM track checksum, markers and version match'] = card_format['crc32'] == session_result['saved_crc32']
+                    (output / 'ram-card.json').write_text(json.dumps(card_format, indent=2) + '\n')
+                except ValueError:
+                    checks['RAM track checksum, markers and version match'] = False
     if args.race_smoke:
         smoke = race_smoke_evidence(data, driving, pedal_probe.results, pedal_stages)
         smoke['checks']['race-start screenshot captured'] = result_screenshot is not None
@@ -733,6 +830,7 @@ def main():
     result = {'checks': checks, 'passed': all(checks.values()), 'returncode': process.returncode,
               'image_sha256': actual_sha, 'mode': 'retail GameCube, 24 MiB',
               'controller_layout': args.layout,
+              'runner_sha256': hashlib.sha256(runner_source).hexdigest(),
               'runner_error': debug_error}
     (output / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     for token, passed in checks.items():

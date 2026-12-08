@@ -6,6 +6,7 @@ original_si_busy_tail = 0x80280d20;
 original_coin_tail = 0x80289b58;
 original_vi_wait_tail = 0x8025e944;
 original_result_tail = 0x80247c44;
+original_card_flow_tail = 0x801bad20;
 SECTIONS {
   . = 0x81760000;
   .shim : {

@@ -154,22 +154,6 @@ why = "Reduce the boot link-screen countdown to one frame for a single cabinet."
 
 [[patch]]
 space = "dol"
-address = 0x80073BEC
-original_word = 0x98C50024
-new_word = 0x98650024
-source = "refs/mkgp2-decomp/src/game/Backup_LoadFromMemoryOrInit.c:36"
-why = "Disable card reader in the default game settings; the port has no card reader."
-
-[[patch]]
-space = "dol"
-address = 0x80073BF0
-original_word = 0x98C50023
-new_word = 0x98650023
-source = "refs/mkgp2-decomp/src/game/Backup_LoadFromMemoryOrInit.c:37"
-why = "Mark the default card reader option unavailable."
-
-[[patch]]
-space = "dol"
 address = 0x80073C98
 original_word = 0x989F0045
 new_word = 0x98BF0045
@@ -191,22 +175,6 @@ original_word = 0x9421fb80
 new_word = 0x49733174
 source = "refs/OpenGP/games/common/game_log.cpp:44; refs/OpenGP/games/mkgp2/config/symbols.txt"
 why = "Route the game's diagnostic messages to the fixed shim log for checkpoint and failure evidence."
-
-[[patch]]
-space = "dol"
-address = 0x80073c08
-original_word = 0x98c50024
-new_word = 0x98650024
-source = "refs/mkgp2-decomp/src/game/Backup_LoadFromMemoryOrInit.c:36; USA image verified branch at 0x80073C00"
-why = "Disable the absent card reader for the USA default region 1 as well as region 0."
-
-[[patch]]
-space = "dol"
-address = 0x80073c0c
-original_word = 0x98c50023
-new_word = 0x98650023
-source = "refs/mkgp2-decomp/src/game/Backup_LoadFromMemoryOrInit.c:36; USA image verified branch at 0x80073C00"
-why = "Disable the absent card reader for the USA default region 1 as well as region 0."
 
 [[patch]]
 space = "dol"

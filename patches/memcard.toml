@@ -1,0 +1,8 @@
+# MC1: observation only. Arcade default changes are added in MC2.
+[[patch]]
+space = "dol"
+address = 0x801BAD1C
+original_word = 0x9421FFE0
+new_word = 0x495A5D64
+source = "refs/OpenGP/games/mkgp2/config/symbols.txt:12290; refs/mkgp2-decomp/src/game/clFlowCard.cpp:2958; USA constructor disassembled in build/evidence/memcard/mc1/flow-init.txt"
+why = "Observe the card-flow object for normal input scripting and screenshots. The shim retains the original prologue and constructor."

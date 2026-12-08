@@ -1,8 +1,8 @@
 # Original card reader observations
 
 I've recorded the boot, create, save, eject, cold-load and empty-dispenser
-flows. No memory-card port code has been added. These are Dolphin results,
-not console results. MC0 passed. Local acceptance is recorded in
+flows. These are original-game Dolphin results. They do not establish a port
+or console result. MC0 passed. Local acceptance is recorded in
 `build/evidence/memcard/mc0/acceptance.json`.
 
 ## Reference and capture
@@ -152,3 +152,43 @@ The final run, `original-empty-windowed-full-window-20261208`, exits 0 at wait
 card file, allocation failure or `UNHANDLED` line. It reports 24 MB.
 The GameCube hardware checks remain open. The accepted steps are in
 [memory-card-plan.md](memory-card-plan.md#11-hardware-check-list).
+
+## Software reader, MC1
+
+I tested the optional RAM reader in stock Dolphin 2609b, retail GameCube mode
+at 24 MiB. MC1 passed. The option stays off by default. It doesn't write a
+GameCube memory card yet, and its card disappears when Dolphin stops.
+
+The smoke run reached name entry and a player race. Steering, movement and
+pedal press/release checks passed. The full run finished three laps, saved,
+ejected, started another game, then entered and left the Z test menu through
+the retail warm restart. The last saved track and both later reads have
+CRC-32 `827124f2`. The name page shows AAAAA and 47 plays before and after the
+restart. GAME OPTIONS shows CARD R/W ON. The 69-byte RAM dump passes the host
+checksum, application-marker, country and version-2 checks.
+
+The scripted GP session made three result saves before eject: one three-lap
+win and two later timeout results. It compares the final saved CRC, not the
+earlier winning-race CRC. Card life still decreases in MC1; unlimited plays
+belongs to MC2.
+
+Minimum free heap was 1,050,976 bytes. No allocation failed. No unhandled
+command or SDK exception occurred. Dolphin exited 0. Acceptance is in local
+`build/evidence/memcard/mc1/acceptance.json`; the successful full capture is
+`build/evidence/port/mc1-ram-session-5/`. All game captures and card bytes stay
+in ignored evidence directories.
+
+The port runner uses Dolphin's screenshot hotkey without pausing emulation.
+It waits for a complete PNG and holds menu confirmation while capturing.
+It forces windowed mode. The native reference keeps its separate host-window
+capture because its debugger pauses would interfere with the hotkey path.
+
+```sh
+python3 tools/patch.py --memcard --output build/gp2-memcard.iso
+python3 tools/run_port.py --name mc1-card-session --image build/gp2-memcard.iso \
+  --card create --menu-coin --finish-race --card-session --seconds 1800
+```
+
+The default Python output and all four existing browser variant hashes remain
+unchanged. The new option's browser support and cold memory-card persistence
+remain open. These results do not establish a console result.

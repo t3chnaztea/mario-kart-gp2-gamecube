@@ -1,0 +1,33 @@
+# Default builds keep the empty reader unavailable.
+[[patch]]
+space = "dol"
+address = 0x80073BEC
+original_word = 0x98C50024
+new_word = 0x98650024
+source = "refs/mkgp2-decomp/src/game/Backup_LoadFromMemoryOrInit.c:36"
+why = "Disable card reader in the default game settings; the port has no card reader."
+
+[[patch]]
+space = "dol"
+address = 0x80073BF0
+original_word = 0x98C50023
+new_word = 0x98650023
+source = "refs/mkgp2-decomp/src/game/Backup_LoadFromMemoryOrInit.c:37"
+why = "Mark the default card reader option unavailable."
+
+[[patch]]
+space = "dol"
+address = 0x80073c08
+original_word = 0x98c50024
+new_word = 0x98650024
+source = "refs/mkgp2-decomp/src/game/Backup_LoadFromMemoryOrInit.c:36; USA image verified branch at 0x80073C00"
+why = "Disable the absent card reader for the USA default region 1 as well as region 0."
+
+[[patch]]
+space = "dol"
+address = 0x80073c0c
+original_word = 0x98c50023
+new_word = 0x98650023
+source = "refs/mkgp2-decomp/src/game/Backup_LoadFromMemoryOrInit.c:36; USA image verified branch at 0x80073C00"
+why = "Disable the absent card reader for the USA default region 1 as well as region 0."
+

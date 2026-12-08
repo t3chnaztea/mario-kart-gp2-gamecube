@@ -134,6 +134,14 @@ shim_result_original:
 .global shim_panel_test_mode
 shim_panel_test_mode:
     .long 0
+#ifdef GP2_MEMCARD
+.org 0xa80
+    /* Read-only card-flow observation; original constructor prologue follows. */
+    lis 12,shim_card_flow@ha
+    stw 3,shim_card_flow@l(12)
+    stwu 1,-32(1)
+    b original_card_flow_tail
+#endif
 .org 0x1000
 .section .persist,"aw",@nobits
 .balign 32

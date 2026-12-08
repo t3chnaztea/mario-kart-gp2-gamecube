@@ -68,7 +68,7 @@ def add_shim(dol, blob, loader, runtime_size=None):
 LAYOUTS = ('arcade', 'doubledash')
 
 
-def build(image, output, di_selftest=False, fault_test=None, *, layout='arcade', prompts=False):
+def build(image, output, di_selftest=False, fault_test=None, *, layout='arcade', prompts=False, memcard=False, finalize=True):
     if digest(image, 'md5') != EXPECTED_MD5:
         raise ValueError('unsupported image MD5')
     output = output.resolve()
@@ -85,10 +85,11 @@ def build(image, output, di_selftest=False, fault_test=None, *, layout='arcade',
         raise ValueError('compiled shim bytes changed; run tools/build-shim.sh before patching')
     if layout not in LAYOUTS:
         raise ValueError('unknown controller layout')
-    if (layout != 'arcade' or prompts) and (di_selftest or fault_test):
+    if (layout != 'arcade' or prompts or memcard) and (di_selftest or fault_test):
         raise ValueError('diagnostic images use the default options')
-    suffix = '' if layout == 'arcade' else '-' + layout
-    variant = record if layout == 'arcade' else record.get(layout)
+    key = ('doubledash-' if layout == 'doubledash' else '') + 'memcard' if memcard else layout
+    suffix = '' if key == 'arcade' else '-' + key
+    variant = record if key == 'arcade' else record.get(key)
     if not variant:
         raise ValueError(f'no {layout} shim build; run tools/build-shim.sh before patching')
     names = (f'shim{suffix}.bin', f'loader{suffix}.bin')
@@ -108,6 +109,8 @@ def build(image, output, di_selftest=False, fault_test=None, *, layout='arcade',
     if (ROOT / 'patches/m4.toml').exists():
         rows += tomllib.loads((ROOT / 'patches/m4.toml').read_text())['patch']
     rows += tomllib.loads((ROOT / 'patches/m5.toml').read_text())['patch']
+    option_table = ROOT / ('patches/memcard.toml' if memcard else 'patches/no-card.toml')
+    rows += tomllib.loads(option_table.read_text())['patch']
     if prompts:
         import prompts as prompt_patch
         rows += prompt_patch.dol_rows(controller_layout)
@@ -168,11 +171,16 @@ def build(image, output, di_selftest=False, fault_test=None, *, layout='arcade',
     prompt_files = None
     if prompts:
         prompt_files = prompt_patch.apply_to_image(temporary, controller_layout)
+    if finalize and not (di_selftest or fault_test):
+        from retail_container import finalize as finalize_container
+        finalize_container(temporary, memcard=memcard)
     temporary.replace(output)
     result = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True)
     sources = ['tools/patch.py', 'tools/inspect_image.py', 'tools/build-shim.sh', 'sources.lock.json']
     sources += sorted(str(p.relative_to(ROOT)) for folder in ('shim', 'patches')
                       for p in (ROOT / folder).iterdir() if p.is_file())
+    if finalize and not (di_selftest or fault_test):
+        sources += ['tools/retail_container.py', 'tools/prepare_ode_retry.py']
     manifest = {'milestone': 'isolated DI selftest' if di_selftest else ('forced fault ' + fault_test if fault_test else 'M5 hardware test candidate'),
                 'input_md5': EXPECTED_MD5,
                 'source_commit': result.stdout.strip() if result.returncode == 0 else None,
@@ -186,6 +194,8 @@ def build(image, output, di_selftest=False, fault_test=None, *, layout='arcade',
                 'patches': rows}
     if controller_layout != 'arcade':
         manifest['controller_layout'] = controller_layout
+    if memcard:
+        manifest['memory_card'] = True
     if prompts:
         manifest['button_prompts'] = prompt_files
         manifest['source_hashes'].update({p: digest(ROOT / p) for p in ('tools/prompts.py', 'tools/glyphs.py', 'tools/tpl.py')})
@@ -204,10 +214,11 @@ def main():
     parser.add_argument('--layout', choices=LAYOUTS, default='arcade',
                         help='controller layout; doubledash = A gas, B brake, X/Y item, D-pad Up coin')
     parser.add_argument('--prompts', action='store_true', help='GameCube button prompts in place of arcade cabinet prompts')
+    parser.add_argument('--memcard', action='store_true', help='optional memory card support (beta)')
     args = parser.parse_args()
     try:
         output = args.output or ROOT / (f'build/gp2-fault-{args.fault_test}.iso' if args.fault_test else 'build/gp2-di-selftest.iso' if args.di_selftest else 'dist/gp2-gc.iso')
-        manifest = build(args.input, output, args.di_selftest, args.fault_test, layout=args.layout, prompts=args.prompts)
+        manifest = build(args.input, output, args.di_selftest, args.fault_test, layout=args.layout, prompts=args.prompts, memcard=args.memcard)
     except (ValueError, OSError) as exc:
         print(f'FAIL: {exc}', file=sys.stderr)
         return 1

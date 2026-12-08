@@ -10,6 +10,10 @@ typedef struct Cell { struct Cell *prev, *next; uint32_t size; } Cell;
 typedef struct HeapDesc { uint32_t size; Cell *free, *allocated; } HeapDesc;
 static uint32_t low_water = 0xffffffffu, allocations, failures, waits;
 static uint32_t last_state = 0xffffffffu;
+#ifdef GP2_MEMCARD
+void *shim_card_flow;
+static uint32_t last_card_stage = ~0u, last_card_page = ~0u;
+#endif
 extern void shim_vi_original(void);
 extern void *shim_result_original(void);
 void *shim_result_create(void) {
@@ -76,6 +80,18 @@ void shim_vi_wait(void) {
     shim_vi_original();
     ++waits;
     uint32_t state = *(volatile uint32_t *)0x806ced74;
+#ifdef GP2_MEMCARD
+    if (state == 9 && in_ram(shim_card_flow, 0x20)) {
+        const uint8_t *flow = shim_card_flow;
+        uint32_t stage = *(const uint32_t *)(flow + 0x1c), page = ~0u;
+        const uint8_t *check = *(const uint8_t *const *)(flow + 0x18);
+        if (stage == 3 && in_ram(check, 12)) page = *(const uint32_t *)(check + 8);
+        if (stage != last_card_stage || page != last_card_page || waits % 300 == 0) {
+            shim_report_impl("CARD FLOW: wait=%u stage=%u page=%u\n", waits, stage, page);
+            last_card_stage = stage; last_card_page = page;
+        }
+    }
+#endif
     if (state == 4 && shim_panel_test_mode == 1) shim_panel_test_cpu();
     if (state == 4 && shim_panel_test_mode == 2) shim_panel_test_board();
     drive_observation(state);

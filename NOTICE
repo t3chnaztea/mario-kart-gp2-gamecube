@@ -14,6 +14,10 @@ paths. The PowerPC implementation and host tools were developed in December
 2026; the shim replaces the Wii-side board emulation rather than bundling it.
 
 Dolphin (GPL-2.0-or-later) is the emulator and a board-protocol reference.
+The optional software card reader follows Dolphin 2609b's MagneticCardReader
+and C1231LR state model, Copyright 2026 Dolphin Emulator Project, based on
+YACardEmu (https://github.com/GXTX/YACardEmu), Copyright (C) 2020-2023 wutno
+(GXTX). Both carry GPL-2.0-or-later notices; this port uses GPL version 2.
 The matching mkgp2-decomp project (CC0-1.0) is consulted for names, ABI layouts
 and behavior. OpenGP (GPL-3.0) is consulted for protocol documentation and USA
 symbol/address metadata; its implementation is not incorporated here. Swiss

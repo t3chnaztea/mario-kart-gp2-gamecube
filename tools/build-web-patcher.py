@@ -34,6 +34,7 @@ def stage():
     rows = []
     for milestone in range(1, 6):
         rows += tomllib.loads((ROOT / f'patches/m{milestone}.toml').read_text())['patch']
+    rows += tomllib.loads((ROOT / 'patches/no-card.toml').read_text())['patch']
     recipe = {
         'format': 1,
         'input': {'bytes': 503316480, 'sha256': INPUT_SHA, 'md5': EXPECTED_MD5},

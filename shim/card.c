@@ -1,3 +1,4 @@
+#ifndef GP2_MEMCARD
 /* Empty CRP-1231LR reader. No magnetic-card data or persistence.
  * Protocol/status: pinned Dolphin MagCard/MagneticCardReader.cpp:600-889
  * and C1231LR.cpp. The game opens this UART even in NON CARD GAME mode.
@@ -58,3 +59,5 @@ unsigned shim_card_read(uint8_t *dst, unsigned capacity) {
     tx_used -= count;
     return count;
 }
+
+#endif

@@ -39,6 +39,7 @@ original_word = 0x03000000
 new_word = 0x01800000
 ''')
             (root / 'patches/m5.toml').write_text('patch = []\n')
+            (root / 'patches/no-card.toml').write_text('patch = []\n')
             for name in ('tools/patch.py', 'tools/inspect_image.py', 'tools/build-shim.sh',
                          'shim/main.c', 'shim/entry.S', 'shim/loader.S', 'shim/link.ld',
                          'sources.lock.json'):
@@ -52,8 +53,8 @@ new_word = 0x01800000
             (root / 'build/shim/build.json').write_text(json.dumps(record))
             with mock_patch.object(patcher, 'ROOT', root), mock_patch.object(
                     patcher, 'EXPECTED_MD5', hashlib.md5(image).hexdigest()):
-                first = patcher.build(source, root / 'build/first.iso')
-                second = patcher.build(source, root / 'build/second.iso')
+                first = patcher.build(source, root / 'build/first.iso', finalize=False)
+                second = patcher.build(source, root / 'build/second.iso', finalize=False)
                 (root / 'shim/main.c').write_text('changed source\n')
                 with self.assertRaisesRegex(ValueError, 'shim sources changed'):
                     patcher.build(source, root / 'build/stale.iso')

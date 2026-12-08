@@ -11,6 +11,7 @@ typedef struct HeapDesc { uint32_t size; Cell *free, *allocated; } HeapDesc;
 static uint32_t low_water = 0xffffffffu, allocations, failures, waits;
 static uint32_t last_state = 0xffffffffu;
 #ifdef GP2_MEMCARD
+#include "mc_exi.h"
 void *shim_card_flow;
 static uint32_t last_card_stage = ~0u, last_card_page = ~0u;
 #endif
@@ -81,6 +82,7 @@ void shim_vi_wait(void) {
     ++waits;
     uint32_t state = *(volatile uint32_t *)0x806ced74;
 #ifdef GP2_MEMCARD
+    if (state == 4) shim_mc_attract();
     if (state == 9 && in_ram(shim_card_flow, 0x20)) {
         const uint8_t *flow = shim_card_flow;
         uint32_t stage = *(const uint32_t *)(flow + 0x1c), page = ~0u;

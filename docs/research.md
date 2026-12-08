@@ -247,3 +247,39 @@ before a player race. Its origin query passed; its complete diagnostic failed.
 Pinned Dolphin background GetData calls can consume the one-shot origin request
 before the shim's direct poll. This explains a supported race between readers,
 not a measured hardware failure. No simulator-only workaround is in the shim.
+
+## Memory card read side, 2026-12-08
+
+I checked the read command, status command, card ID fields and checksum ranges
+against pinned sources. The shim calls the USA executable's existing EXI
+functions. It does not link a CARD runtime or an unlock program.
+
+| Source | Checked details |
+| --- | --- |
+| [dolsdk2004 CARDBios.c](https://github.com/doldecomp/dolsdk2004/blob/2328b4164b1a98422a2255d83ce9a5a7548990cc/src/card/CARDBios.c#L163) | Status `83 00`; segment read `52` with four address bytes, latency and 512 data bytes |
+| [dolsdk2004 CARDMount.c](https://github.com/doldecomp/dolsdk2004/blob/2328b4164b1a98422a2255d83ce9a5a7548990cc/src/card/CARDMount.c#L7) | Sector and latency tables; size and ID validation |
+| [dolsdk2004 CARDCheck.c](https://github.com/doldecomp/dolsdk2004/blob/2328b4164b1a98422a2255d83ce9a5a7548990cc/src/card/CARDCheck.c#L16) | Sum and inverse sum of big-endian 16-bit words, with `0xFFFF` normalized to zero |
+| [Dolphin GCMemcard.h](https://github.com/dolphin-emu/dolphin/blob/3a5b3743b18da3e8f04cbc44f20dc50fbd3a9ef3/Source/Core/Core/HW/GCMemcard/GCMemcard.h#L160) | Header, directory and block map fields |
+| [libogc2 card.c](https://github.com/extremscorner/libogc2/blob/20e6d81c55df10af0431effcee763097bfc2862a/libogc/card.c) | Independent filesystem and checksum reference |
+
+The linked SDK EXI probe has a three-unit insertion debounce, with units of
+100 ms. The first backup connect runs before that deadline. A single `EXIGetID`
+call missed a card in Dolphin. The read driver now gives a present card at most
+400 ms to pass that SDK probe. An absent slot returns immediately.
+
+Dolphin 2609b also rewrites the configured raw-card path. Its
+[GetMemcardPath](https://github.com/dolphin-emu/dolphin/blob/3a5b3743b18da3e8f04cbc44f20dc50fbd3a9ef3/Source/Core/Core/Config/MainSettings.cpp#L776)
+inserts the game's region and optional card-size suffix. This image selects
+`JAP` through its disc metadata, even though the executable and player-card
+format are the supported USA build. A plain `native.raw` configuration opened
+`native.JAP.raw` instead. The runner uses regional aliases in its own profile,
+all pointing at the requested raw image. It records the mapping and input SHA.
+Dolphin's raw-card flush opens that path with `r+b`, so writes will follow the
+same alias rather than replace it. The read side contains no program or erase
+command.
+
+The first backup connect also precedes VI initialization. Its retrace counter
+is zero. The boot gate records elapsed timebase ticks as well as retraces so
+that early blocking reads are included in the comparison. The file format and
+its two retained backup CRCs are in [memory-card-format.md](memory-card-format.md).
+Console timing, official-card unlock state and physical writes remain untested.

@@ -328,6 +328,8 @@ def main():
     parser.add_argument('--menus', action='store_true', help='pulse gas to confirm default menu choices after attract starts')
     parser.add_argument('--menu-coin', action='store_true', help='send one virtual coin before menu pulses for reference parity')
     parser.add_argument('--finish-race', action='store_true', help='require three laps, a goal and a captured results screen, then exit')
+    parser.add_argument('--memcard', type=Path, help='raw memory card in slot A')
+    parser.add_argument('--memcard-b', type=Path, help='raw memory card in slot B')
     parser.add_argument('--card', choices=('create', 'load'), help='script the optional card flow through normal controller inputs')
     parser.add_argument('--card-five-games', action='store_true', help='MC2: finish five separate games on one RAM card')
     parser.add_argument('--backup-seed', type=Path, help='seed only the shim operator backup before its first read')
@@ -343,6 +345,13 @@ def main():
     parser.add_argument('--expect', action='append', default=[], help='required log substring; repeat as needed')
     parser.add_argument('--expect-fault', choices=('cpu', 'board'), help='verify and capture an intentional terminal panel')
     args = parser.parse_args()
+    for raw_card in (args.memcard, args.memcard_b):
+        if raw_card is None:
+            continue
+        if not raw_card.is_file() or raw_card.stat().st_size not in tuple(n * 131072 for n in (4, 8, 16, 32, 64, 128)):
+            parser.error('memory card must be an existing raw image of a supported size')
+        if raw_card.samefile(ROOT / 'private/GGPE02.iso') or raw_card.resolve().is_relative_to((ROOT / 'refs').resolve()):
+            parser.error('source image and reference files are read-only')
     if args.card:
         args.menus = True
     if args.card_five_games and (not (args.card == 'create' and args.finish_race) or args.card_session):
@@ -429,6 +438,23 @@ def main():
                 'Core.SlotB': '255', 'Core.MMU': 'True', 'Core.RAMOverrideEnable': 'True',
                 'Core.MEM1Size': '25165824', 'Core.EnableCheats': 'False',
                 'Interface.UsePanicHandlers': 'False', 'Interface.ConfirmStop': 'False'}
+    for slot, raw_card in (('A', args.memcard), ('B', args.memcard_b)):
+        if raw_card:
+            # 2609b GetMemcardPath always inserts/replaces the game's region.
+            # Use aliases in this owned profile, never rename the requested file.
+            prefix = user / 'GC' / ('slot-' + slot)
+            prefix.parent.mkdir(parents=True, exist_ok=True)
+            aliases = []
+            for region in ('USA', 'JAP', 'EUR', 'DEV'):
+                alias = prefix.with_name(prefix.name + '.' + region + '.raw')
+                alias.symlink_to(raw_card.resolve())
+                aliases.append(str(alias))
+            (output / ('memcard-' + slot + '.json')).write_text(json.dumps(
+                {'requested': str(raw_card.resolve()), 'aliases': aliases,
+                 'sha256_before': hashlib.sha256(raw_card.read_bytes()).hexdigest()}, indent=2) + '\n')
+            settings['Core.Slot' + slot] = '1'  # EXIDeviceType::MemoryCard
+            settings['Core.MemoryCardSize'] = '-1'  # no size suffix in canonical path
+            settings['Core.Memcard' + slot + 'Path'] = str(prefix) + '.raw'
     if args.rtc is not None:
         settings['Core.EnableCustomRTC'] = 'True'
         settings['Core.CustomRTCValue'] = str(args.rtc)

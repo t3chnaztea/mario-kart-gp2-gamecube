@@ -3,6 +3,9 @@
  * Backup size/erased value: refs/Nintendont/kernel/EXI.c:128.
  */
 #include "mediaboard.h"
+#ifdef GP2_MEMCARD
+#include "mc_exi.h"
+#endif
 static uint8_t backup[0x10000] __attribute__((section(".persist")));
 static unsigned initialized __attribute__((section(".persist")));
 extern int shim_coin_original(void *, void *, void *);
@@ -22,6 +25,9 @@ int shim_exi_connect(int channel, unsigned device) {
         for (unsigned i = 0; i < sizeof(backup); ++i) backup[i] = 0xff;
         initialized = 1;
         shim_report_impl("BB: EXI backup ready, 65536 erased bytes\n");
+#ifdef GP2_MEMCARD
+        shim_mc_boot(backup);
+#endif
     }
     return 1;
 }

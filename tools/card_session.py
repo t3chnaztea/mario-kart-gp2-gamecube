@@ -26,7 +26,8 @@ class CardRamSession:
 
     def label(self, label):
         if label == 'card-check':
-            return label + '-' + ('warm' if self.phase == 'warm_load' else self.phase)
+            suffix = {'first': 'first', 'second': 'second', 'warm_load': 'warm'}.get(self.phase)
+            return label + '-' + suffix if suffix else None
         return label
 
     def schedule(self, now, steps):
@@ -45,12 +46,12 @@ class CardRamSession:
             commands += ['RELEASE R', 'SET R 0', 'SET MAIN 0.5 0.5']
         if self.phase == 'wait_eject':
             if state in {2, 4, 9, 11, 13, 15, 19, 21, 27, 37, 45} and now >= self.next_pulse:
-                # MC0: a GP win continues. Let round2 time out, then select
-                # no continuation with right plus gas, as the native capture did.
+                # MC2 observed normal NO selection after the first GP win.
+                # Exit at that result instead of driving a forced continuation.
                 # Re-arm the wheel, select right, then confirm. The input pump
                 # resets direction when a popup activates (clCGameKP.cpp:2274).
                 # A held pedal must not confirm YES before that direction tick.
-                if state == 45 and round_ >= 1:
+                if state == 45:
                     commands += ['RELEASE R', 'SET MAIN 0.5 0.5']
                     self.schedule(now, [(0.4, 'SET MAIN 1 0.5'), (0.8, 'PRESS R'), (0.9, 'RELEASE R')])
                 else:

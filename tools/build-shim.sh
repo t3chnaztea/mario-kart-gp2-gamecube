@@ -3,12 +3,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 IMAGE="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["toolchain"]["image"])' "$ROOT/sources.lock.json")"
 mkdir -p "$ROOT/build/shim"
-COPYFILE_DISABLE=1 tar --no-xattrs -C "$ROOT/shim" -cf - entry.S panel.S panel.c panel.h main.c log.h mediaboard.c mediaboard.h offline_network.c backup.c baseboard.c card.c card_mem.c card_mem.h baseboard.h jvs.c pad.c pad_input.h reboot.c telemetry.c di_selftest.c sdk.h link.ld loader.S | docker run --rm -i "$IMAGE" sh -c '
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$ROOT/shim" -cf - entry.S panel.S panel.c panel.h main.c log.h mediaboard.c mediaboard.h offline_network.c backup.c baseboard.c card.c card_mem.c card_mem.h mc_fs.c mc_fs.h mc_exi.c mc_exi.h baseboard.h jvs.c pad.c pad_input.h reboot.c telemetry.c di_selftest.c sdk.h link.ld loader.S | docker run --rm -i "$IMAGE" sh -c '
  set -e
  P=/opt/devkitpro/devkitPPC/bin
  mkdir /w && cd /w && tar -xf -
  build() {
- $P/powerpc-eabi-gcc -mcpu=750 -meabi -mhard-float -msdata=none -ffreestanding -nostdlib -Os -Wall -Wextra -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -Wl,--build-id=none -Wl,-T,link.ld $2 entry.S panel.S panel.c main.c mediaboard.c offline_network.c backup.c baseboard.c card.c card_mem.c jvs.c pad.c reboot.c telemetry.c di_selftest.c -lgcc -o shim$1.elf
+ $P/powerpc-eabi-gcc -mcpu=750 -meabi -mhard-float -msdata=none -ffreestanding -nostdlib -Os -Wall -Wextra -fno-builtin -fno-asynchronous-unwind-tables -fno-unwind-tables -Wl,--build-id=none -Wl,-T,link.ld $2 entry.S panel.S panel.c main.c mediaboard.c offline_network.c backup.c baseboard.c card.c card_mem.c mc_fs.c mc_exi.c jvs.c pad.c reboot.c telemetry.c di_selftest.c -lgcc -o shim$1.elf
  $P/powerpc-eabi-objcopy -O binary -j .shim shim$1.elf shim$1.bin
  $P/powerpc-eabi-nm -n shim$1.elf > shim$1.symbols
  $P/powerpc-eabi-gcc -mcpu=750 -meabi -nostdlib -Wl,--just-symbols=shim$1.elf -Wl,--build-id=none -Wl,-Ttext=0x806f0000 -Wl,-e,shim_load_entry loader.S -o loader$1.elf

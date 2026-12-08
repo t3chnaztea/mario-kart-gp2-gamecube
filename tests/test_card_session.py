@@ -20,6 +20,21 @@ class CardSessionTests(unittest.TestCase):
         self.assertEqual([command for _, command in session.events],
                          ['SET MAIN 1 0.5', 'PRESS R', 'RELEASE R'])
 
+    def test_first_win_selects_no_continuation(self):
+        session = CardRamSession()
+        commands = session.update('RUN: wait=900 state=45 cup=7 round=0 start=1 end=1\n', 1, True, {})
+        self.assertNotIn('PRESS R', commands)
+        self.assertIn((1.4, 'SET MAIN 1 0.5'), session.events)
+
+    def test_transition_to_test_menu_does_not_request_a_card_screenshot(self):
+        session = CardRamSession()
+        session.phase = 'second'
+        self.assertEqual(session.label('card-check'), 'card-check-second')
+        session.phase = 'enter_test'
+        self.assertIsNone(session.label('card-check'))
+        session.phase = 'wait_test'
+        self.assertIsNone(session.label('card-check'))
+
     def saved_session(self):
         session = CardRamSession()
         data = ('RUN: wait=900 state=45 cup=1 round=1 start=1 end=1\n'

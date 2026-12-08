@@ -1,8 +1,9 @@
 # Original card reader observations
 
-I haven't closed MC0. I've recorded the normal create, save, eject and load
-flows. The empty-dispenser flow is still open. No memory-card port code has
-been added. These are Dolphin results, not console results.
+I've recorded the boot, create, save, eject, cold-load and empty-dispenser
+flows. No memory-card port code has been added. These are Dolphin results,
+not console results. MC0 passed. Local acceptance is recorded in
+`build/evidence/memcard/mc0/acceptance.json`.
 
 ## Reference and capture
 
@@ -36,7 +37,7 @@ messages, so the capture also records complete TX and RX frames.
 | Finished race and save | Three player laps and goal; 69 bytes written; first save CRC-32 `6c85e09e` | `original-create-3/driving.json`, `first-race-card.json` |
 | Eject and removal | Eject, entry-slot status, three status polls, removal, clean exit | `original-create-3/user/Logs/dolphin.log`, `screens/032167-s45-card-1.png` |
 | Second game reads the card | New process reads the exact retained first-race file; name check reached; file unchanged | `original-load-pages/result.json`, all eight page captures under its `screens/` |
-| Empty dispenser | Not run; the installed emulator exposes no control for the internal flag | `dispenser-setting-audit.json`, `dolphin-reader-settings-source.txt` |
+| Empty dispenser | Dispense returns checksum-valid job status `35`; no card is created | `original-empty-windowed-full-window-20261208/trace.jsonl`, `screens/005441-s9-card1-page-1.png` |
 
 The first Grand Prix win continues to round 2. It saves without ejecting. I
 retained that first 69-byte file before the next write. The capture then lets
@@ -119,15 +120,35 @@ The read reply carries 69 bytes. The card check opens at wait 5278. B cycles
 through all eight pages. Gas exits at wait 5973. These timings belong to
 `original-load-pages`, not the earlier short load capture.
 
-## Empty-dispenser gate
+## Empty dispenser
 
-The pinned `MagneticCardReader::Settings` defaults `report_dispenser_empty`
-to false. `CSIDevice_AMBaseboard` keeps that settings object private. No config
-or UI setter exists in the pinned tree. A host-debugger launch also failed
-with macOS denying attachment. I haven't changed the installed emulator or
-built a diagnostic copy. The proposed diagnostic diff is kept locally at
-`build/evidence/memcard/mc0/dolphin-empty-dispenser.patch` for review.
+The owner approved a project-local diagnostic Dolphin build on 2026-12-08.
+It uses the same pinned 2609b source. Five added lines expose the existing
+`report_dispenser_empty` setting through an explicit environment flag. They
+change no reader protocol behavior. The installed Dolphin and `refs/` stay
+unchanged. The source pin, exact diff and executable SHA-256 are retained in
+`build/diagnostic-dolphin/build-record.json`.
 
-MC1 waits for the empty-dispenser original-game flow. The GameCube hardware checks
-also remain open; the accepted steps are in
+The runner requires a project-local executable for this flag. It records the
+executable SHA-256 and checks for a complete, checksum-valid empty reply. The
+first diagnostic capture exits 0 at wait 5591. It has the 24 MB SDK banner,
+no allocation failure and no `UNHANDLED` line. No magnetic-card file exists.
+
+| VI wait | Command or reply | Gap | Meaning |
+| ---: | --- | ---: | --- |
+| 4960 | `33` capture | | Wait for a card |
+| 5088 | `40` | 128 | Cancel capture |
+| 5223 | `B0` | 135 | Attempt dispense |
+| 5228 | `02 06 B0 30 30 33 03 86` | 5 | Still running |
+| 5351 | `02 06 B0 30 30 35 03 80` | 123 | Dispenser empty, `S=5` |
+
+The first error-screen capture was too small to review. Fullscreen is forbidden
+by the owner. A windowed repeat also captured a macOS window thumbnail. The
+runner now selects the largest game window from all windows, including hidden
+windows, without changing focus. Its capture records the window ID and width.
+The final run, `original-empty-windowed-full-window-20261208`, exits 0 at wait
+5592. It receives the same empty reply at wait 5352. Its readable screen says
+"Please call an attendant / Card Empty". I reviewed that screen. It has no
+card file, allocation failure or `UNHANDLED` line. It reports 24 MB.
+The GameCube hardware checks remain open. The accepted steps are in
 [memory-card-plan.md](memory-card-plan.md#11-hardware-check-list).

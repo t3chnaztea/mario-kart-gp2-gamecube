@@ -174,6 +174,7 @@ def main():
                     'General.HotkeysRequireFocus': 'False', 'General.GDBSocket': f'{temp}/debug.sock'}
         if port_target:
             settings.update({'Core.SIDevice0': '6', 'Core.SerialPort1': '255'})
+        settings['Display.Fullscreen'] = 'False'
         for key, value in settings.items():
             command.extend(['-C', f'Dolphin.{key}={value}'])
         (output / 'command.json').write_text(json.dumps(command, indent=2) + '\n')

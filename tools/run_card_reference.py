@@ -57,24 +57,43 @@ def capture_window(process_id, target):
     """Capture the render window without asking Dolphin to pause its CPU."""
     script = r'''import CoreGraphics
 import Foundation
-let rows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String:Any]] ?? []
+let rows = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String:Any]] ?? []
 let pid = Int(CommandLine.arguments[1])!
 let matches = rows.filter { ($0[kCGWindowOwnerPID as String] as? Int) == pid }
-let game = matches.first { row in
+let games = matches.filter { row in
     let name = row[kCGWindowName as String] as? String ?? ""
     return name.contains("GNLE82") || name.contains("Mario Kart")
 }
-if let row = game, let id = row[kCGWindowNumber as String] { print(id) }
+func width(_ row: [String:Any]) -> Double {
+    let bounds = row[kCGWindowBounds as String] as? [String:Any] ?? [:]
+    return bounds["Width"] as? Double ?? 0
+}
+// Stage Manager can expose a small on-screen thumbnail beside the actual
+// off-screen render window. Capture the full window without activating it.
+if let row = games.max(by: { width($0) < width($1) }),
+   let id = row[kCGWindowNumber as String] {
+    let data = try JSONSerialization.data(withJSONObject: ["id":id, "width":width(row)])
+    print(String(data:data,encoding:.utf8)!)
+}
 '''
     result = subprocess.run(['swift', '-e', script, str(process_id)],
                             check=True, capture_output=True, text=True, timeout=10)
-    window = result.stdout.strip()
-    if not window.isdigit():
+    try:
+        selection = json.loads(result.stdout)
+    except ValueError as exc:
+        raise RuntimeError('macOS did not expose the Dolphin render window') from exc
+    window = str(selection['id'])
+    if not window.isdigit() or selection['width'] < 320:
         raise RuntimeError('macOS did not expose the Dolphin render window')
+    target.with_suffix('.window.json').write_text(json.dumps(selection) + '\n')
     subprocess.run(['/usr/sbin/screencapture', '-x', '-l', window, str(target)],
                    check=True, capture_output=True, timeout=10)
     if not target.is_file() or target.stat().st_size < 100:
         raise RuntimeError('macOS render-window capture failed')
+    with target.open('rb') as stream:
+        header = stream.read(24)
+    if header[:8] != b'\x89PNG\r\n\x1a\n' or struct.unpack('>I', header[16:20])[0] < 320:
+        raise RuntimeError('macOS captured a thumbnail instead of the render window')
 
 
 def main():
@@ -84,7 +103,11 @@ def main():
     parser.add_argument('--backup', type=Path, default=ROOT / 'build/research/reference-freeplay-backup.bin')
     parser.add_argument('--card', type=Path, help='existing Dolphin magnetic-card file for a load capture')
     parser.add_argument('--stop-after-load', action='store_true', help='capture all card check pages, then stop before racing')
+    parser.add_argument('--dolphin', type=Path, default=Path('/Applications/Dolphin.app/Contents/MacOS/Dolphin'), help='reference executable; diagnostic builds stay under build/')
+    parser.add_argument('--dispenser-empty', action='store_true', help='use the approved diagnostic reader flag and stop after its error flow')
     args = parser.parse_args()
+    if args.dispenser_empty and not args.dolphin.resolve().is_relative_to(ROOT / 'build'):
+        parser.error('--dispenser-empty requires a project-local diagnostic executable')
     if args.stop_after_load and not args.card:
         parser.error('--stop-after-load requires --card')
     if Path(args.name).name != args.name or args.name in ('.', '..') or args.seconds <= 0:
@@ -136,6 +159,7 @@ def main():
     last_drive = -6
     goal = False
     loaded_track = None
+    empty_at = None
     saw_card_check = False
     browser_started = None
     browser_action = 0
@@ -151,11 +175,18 @@ def main():
                     'Interface.UsePanicHandlers':False, 'Interface.ConfirmStop':False,
                     'Input.BackgroundInput':True, 'General.HotkeysRequireFocus':False,
                     'General.GDBSocket':f'{tmp}/debug.sock'}
-        command = ['/Applications/Dolphin.app/Contents/MacOS/Dolphin', '-u', str(user), '-b', '-e', str(original)]
+        settings['Display.Fullscreen'] = False
+        settings['Display.RenderWindowAutoSize'] = True
+        command = [str(args.dolphin.resolve()), '-u', str(user), '-b', '-e', str(original)]
         for k,v in settings.items():
             command.extend(['-C', f'Dolphin.{k}={v}'])
         (output / 'command.json').write_text(json.dumps(command, indent=2) + '\n')
-        process = subprocess.Popen(command, stdout=console, stderr=subprocess.STDOUT)
+        environment = os.environ.copy()
+        environment.pop('GP2_MC0_DISPENSER_EMPTY', None)
+        if args.dispenser_empty: environment['GP2_MC0_DISPENSER_EMPTY'] = '1'
+        (output / 'emulator.json').write_text(json.dumps({'executable':str(args.dolphin.resolve()),
+            'sha256':digest(args.dolphin), 'dispenser_empty':args.dispenser_empty},indent=2)+'\n')
+        process = subprocess.Popen(command, stdout=console, stderr=subprocess.STDOUT, env=environment)
         print(f'RUN: MC0 capture {args.name}, Dolphin PID {process.pid}', flush=True)
         def event(item):
             trace.write(json.dumps({'frame':frame, **item}) + '\n')
@@ -223,6 +254,9 @@ def main():
                                 event({'event':'rx_frame','raw':raw.hex()})
                                 last_rx = raw
                                 payload = reply_payload(raw)
+                                if payload is not None and raw[2] == 0xb0 and raw[5] == 0x35 and empty_at is None:
+                                    empty_at = frame
+                                    event({'event':'dispenser_empty'})
                                 if payload is not None and raw[2] == 0x33 and raw[4:6] == b'00' and len(payload) == 69:
                                     loaded_track = payload
                     if frame % 300 == 0: event({'event':'heartbeat'})
@@ -289,6 +323,8 @@ def main():
                             if 0 <= page < 8 and frame-stage_since >= 30:
                                 captured_pages.add(page)
                             last_capture = frame
+                        if args.dispenser_empty and empty_at is not None and frame-empty_at >= 240:
+                            break
                         if args.stop_after_load and saw_card_check and state != 9:
                             if captured_pages != set(range(8)):
                                 raise RuntimeError('not all eight card pages were captured')
@@ -300,6 +336,8 @@ def main():
                 else:
                     raise RuntimeError(f'unexpected breakpoint {pc:08x}')
                 remote.send('c')
+            if args.dispenser_empty and empty_at is None:
+                raise RuntimeError('diagnostic reader did not report dispenser empty')
         except (OSError, RuntimeError, EOFError, KeyboardInterrupt, subprocess.SubprocessError) as exc:
             error = str(exc) or type(exc).__name__
         finally:
@@ -321,7 +359,7 @@ def main():
               'backup_sha256':hashlib.sha256(backup).hexdigest(),'banner':banners,
               'returncode':process.returncode,'error':error,'frames':frame,'states':states,
               'commands':len(packets),'goal':goal,'runner_sha256':runner_sha256,
-              'card_check_reached':saw_card_check,'card_pages_captured':sorted(captured_pages),
+              'dispenser_empty_observed':empty_at is not None,'card_check_reached':saw_card_check,'card_pages_captured':sorted(captured_pages),
               'loaded_crc32':f'{zlib.crc32(loaded_track):08x}' if loaded_track is not None else None,
               'loaded_track_matches_input': loaded_track == args.card.read_bytes()[:69] if args.card else None}
     (output / 'result.json').write_text(json.dumps(result,indent=2)+'\n')

@@ -386,6 +386,7 @@ def main():
                 'Core.MEM1Size': '25165824', 'Core.EnableCheats': 'False',
                 'Interface.UsePanicHandlers': 'False', 'Interface.ConfirmStop': 'False'}
     settings['Input.BackgroundInput'] = 'True'
+    settings['Display.Fullscreen'] = 'False'
     settings['General.HotkeysRequireFocus'] = 'False'
     if args.dump_audio:
         settings['DSP.DumpAudio'] = 'True'

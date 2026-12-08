@@ -1,0 +1,133 @@
+# Original card reader observations
+
+I haven't closed MC0. I've recorded the normal create, save, eject and load
+flows. The empty-dispenser flow is still open. No memory-card port code has
+been added. These are Dolphin results, not console results.
+
+## Reference and capture
+
+I used the unchanged USA image, Dolphin 2609b at pinned commit
+`3a5b3743b18da3e8f04cbc44f20dc50fbd3a9ef3`, Triforce devices and a 24 MiB
+MEM1 override. Both SDK banners report 24 MB. The operator backup is a checked
+copy with CARD R/W available and enabled. Camera and other settings stay as
+captured in that backup. The source image keeps its supported MD5.
+
+The capture tool is `tools/run_card_reference.py`. It reads game memory and
+registers through observation breakpoints. It sends normal controller inputs.
+It doesn't write game memory, instructions or registers. Screenshots and all
+card files stay in ignored `build/evidence/memcard/mc0/`.
+
+The `frame` field counts VI waits, as in the existing reference runner. It
+isn't a wall-clock or a claim that no display retrace was skipped. Builder
+entry observations identify queued commands. TX-buffer observations cover
+inlined builders and can occur one VI wait later. Repeated identical commands
+are retained when the builder breakpoint sees them.
+
+The Dolphin log enum is `SERIALINTERFACE_CARD`. Its INI key is `SI_CARD`
+(`Common/Logging/LogManager.cpp:148`). The release build's log omits some debug
+messages, so the capture also records complete TX and RX frames.
+
+## Flows
+
+| MC0 flow | Observed result | Local evidence |
+| --- | --- | --- |
+| Boot check | Two initializations, 62 font uploads, then status; boot reaches attract | `original-create-3/trace.jsonl`, `screens/000480-s2-card-1.png` |
+| New card and name | Capture cancelled with no card, purchase accepted, dispense, name entry and card check | `original-create-3/trace.jsonl`, `screens/005801-s9-card2.png` |
+| Finished race and save | Three player laps and goal; 69 bytes written; first save CRC-32 `6c85e09e` | `original-create-3/driving.json`, `first-race-card.json` |
+| Eject and removal | Eject, entry-slot status, three status polls, removal, clean exit | `original-create-3/user/Logs/dolphin.log`, `screens/032167-s45-card-1.png` |
+| Second game reads the card | New process reads the exact retained first-race file; name check reached; file unchanged | `original-load-pages/result.json`, all eight page captures under its `screens/` |
+| Empty dispenser | Not run; the installed emulator exposes no control for the internal flag | `dispenser-setting-audit.json`, `dolphin-reader-settings-source.txt` |
+
+The first Grand Prix win continues to round 2. It saves without ejecting. I
+retained that first 69-byte file before the next write. The capture then lets
+round 2 time out and selects no continuation. That reaches the normal eject
+flow. The final file after that second result has CRC-32 `236bb0ea`. The cold
+load uses the retained first-race file, not the later file.
+
+The create run exits 0 with a three-lap goal. The load run exits 0 with a
+checksum-valid 69-byte response that matches its input. No allocation-failure
+breakpoint was hit. Neither log has an `UNHANDLED` line. This doesn't replace
+the port's required heap reports and memory-card round trip.
+
+## Command timing
+
+These are the create run's queued-command observations. Gaps are VI waits
+since the preceding row, except for the repeated font row.
+
+| Flow | VI wait | Command | Payload bytes | Gap | Meaning |
+| --- | ---: | --- | ---: | ---: | --- |
+| Boot | 69 | `10` | 1 | | Initialize, option `30` |
+| Boot | 76 | `10` | 1 | 7 | Initialize again |
+| Boot | 83 through 510 | `7A`, 62 times | 73 each | 7 each | Font upload |
+| Boot | 517 | `20` | 0 | 7 | Status |
+| New card | 4960 | `33` | 3 | 4443 | Capture, options `32 30 30` |
+| New card | 5088 | `40` | 0 | 128 | Cancel insert poll |
+| New card | 5223 | `B0` | 0 | 135 | Dispense |
+| New card | 5474 | `B0` | 0 | 251 | Repeated dispense |
+| Race name | 7457 | `7C` | 19 | 1983 | Print line |
+| Race name | 7586 | `7C` | 31 | 129 | Print line |
+| First result | 18594 | `7C` | 45 | 11008 | Print line |
+| First result | 18723 | `7C` | 46 | 129 | Print line |
+| First result | 18852 | `7C` | 33 | 129 | Print line |
+| First result | 18981 | `7C` | 33 | 129 | Print line |
+| First result | 19110 | `53` | 72 | 129 | Three option bytes and the 69-byte card |
+| First result | 19239 | `7C` | 29 | 129 | Print after write |
+| Round 2 | 20588 | `7C` | 19 | 1349 | Print line |
+| Round 2 | 20717 | `7C` | 31 | 129 | Print line |
+| Second result | 31128 | `7C` | 45 | 10411 | Print line |
+| Second result | 31257 | `7C` | 46 | 129 | Print line |
+| Second result | 31386 | `7C` | 33 | 129 | Print line |
+| Second result | 31515 | `7C` | 33 | 129 | Print line |
+| Second result | 31644 | `53` | 72 | 129 | Second card write |
+| Second result | 31773 | `7C` | 29 | 129 | Print after write |
+| Eject | 32006 | `80` | 0 | 233 | Eject |
+| Eject | 32258 | `20` | 0 | 252 | Status |
+| Eject | 32264 | `20` | 0 | 6 | Status |
+| Eject | 32270 | `20` | 0 | 6 | Status; removal reply follows at 32277 |
+
+The second dispense receives job status `32` after the card is already at the
+read/write head. The game still reaches name entry. The normal print commands
+are 129 waits apart. Font upload and initialization finish much sooner. The
+plan's description of all those commands taking a second enquiry is too broad.
+The shim's planned first-enquiry completion still needs its MC1 game check.
+
+## Card check pages
+
+Gas leaves the card check. The native B button changes pages. The source chain
+is `FlowCardCheck.cpp:1290`, `clCGameKP.cpp:2360`, the `0x0200 -> 0x8400`
+raw-button mapping in `clInputJAMMA.cpp`, and Dolphin's native B/VS-cancel
+mapping in `HW/Triforce/MarioKartGP.cpp`.
+
+I captured and reviewed all eight pages in `original-load-pages/`. The name,
+items, two character-item pages, three Grand Prix classes and Versus results
+render. The first completed race is marked clear on the 100cc page. The
+69-byte response matches the retained first-race file. The host card file
+stays byte-identical.
+
+The cold-load command sequence is:
+
+| VI wait | Command | Payload bytes | Meaning |
+| ---: | --- | ---: | --- |
+| 69 | `10` | 1 | Initialize |
+| 76 | `10` | 1 | Initialize again |
+| 83 through 510 | `7A`, 62 times | 73 each | Font upload, seven waits apart |
+| 517 | `20` | 0 | Status |
+| 4959 | `33` | 3 | Capture an existing card |
+| 5087 | `33` | 3 | Read track 1 |
+
+The read reply carries 69 bytes. The card check opens at wait 5278. B cycles
+through all eight pages. Gas exits at wait 5973. These timings belong to
+`original-load-pages`, not the earlier short load capture.
+
+## Empty-dispenser gate
+
+The pinned `MagneticCardReader::Settings` defaults `report_dispenser_empty`
+to false. `CSIDevice_AMBaseboard` keeps that settings object private. No config
+or UI setter exists in the pinned tree. A host-debugger launch also failed
+with macOS denying attachment. I haven't changed the installed emulator or
+built a diagnostic copy. The proposed diagnostic diff is kept locally at
+`build/evidence/memcard/mc0/dolphin-empty-dispenser.patch` for review.
+
+MC1 waits for the empty-dispenser original-game flow. The GameCube hardware checks
+also remain open; the accepted steps are in
+[memory-card-plan.md](memory-card-plan.md#11-hardware-check-list).

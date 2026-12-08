@@ -108,3 +108,66 @@ class CardRamSession:
     def result(self):
         return {'passed': self.done, 'phase': self.phase, 'saved_crc32': self.saved_crc,
                 'second_read_crc32': self.second_read, 'warm_read_crc32': self.warm_read}
+
+
+class CardFiveGames:
+    """MC2: five separate play sessions, each saved and ejected, on one card."""
+    def __init__(self):
+        self.phase = 'menus'
+        self.game = 1
+        self.events = []
+        self.next_pulse = 0
+        self.taken = 0
+        self.result_count = 0
+        self.capture = None
+
+    @property
+    def done(self):
+        return self.phase == 'complete'
+
+    @property
+    def allow_menus(self):
+        return self.phase == 'menus'
+
+    @property
+    def allow_drive(self):
+        return self.phase == 'menus'
+
+    def label(self, label):
+        return f'{label}-game-{self.game}' if label == 'card-check' else label
+
+    def update(self, data, now, goal, screens):
+        commands = []
+        while self.events and self.events[0][0] <= now:
+            commands.append(self.events.pop(0)[1])
+        results = data.count('RESULT: scene created ')
+        if self.phase == 'menus' and ((self.game == 1 and goal) or results > self.result_count):
+            self.phase = 'post_result'
+            commands += ['RELEASE R', 'SET R 0', 'SET MAIN 0.5 0.5']
+        states = re.findall(r'RUN: wait=(\d+) state=(\d+) cup=\d+ round=(\d+) start=(\d+) end=(\d+)', data)
+        state, round_ = (int(states[-1][1]), int(states[-1][2])) if states else (0, 0)
+        if self.phase == 'post_result' and now >= self.next_pulse:
+            if state in {2, 4, 9, 11, 13, 15, 19, 21, 27, 37, 45}:
+                if state == 45:
+                    commands += ['RELEASE R', 'SET MAIN 0.5 0.5']
+                    self.events += [(now + .4, 'SET MAIN 1 0.5'),
+                                    (now + .8, 'PRESS R'), (now + .9, 'RELEASE R')]
+                else:
+                    commands += ['SET MAIN 0.5 0.5', 'PRESS R']
+                    self.events.append((now + .25, 'RELEASE R'))
+                self.next_pulse = now + 2
+        taken = data.count('CARD: taken')
+        if taken > self.taken:
+            self.taken = taken
+            self.result_count = results
+            self.events.clear()
+            commands += ['RELEASE R', 'SET R 0', 'SET MAIN 0.5 0.5']
+            if taken >= 5:
+                self.phase = 'complete'
+            else:
+                self.game = taken + 1
+                self.phase = 'menus'
+        return commands
+
+    def result(self):
+        return {'passed': self.done, 'phase': self.phase, 'finished_sessions': self.taken}

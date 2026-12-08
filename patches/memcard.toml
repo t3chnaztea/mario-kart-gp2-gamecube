@@ -1,4 +1,4 @@
-# MC1: observation only. Arcade default changes are added in MC2.
+# Optional card reader and arcade-only behavior changes. USA build only.
 [[patch]]
 space = "dol"
 address = 0x801BAD1C
@@ -6,3 +6,51 @@ original_word = 0x9421FFE0
 new_word = 0x495A5D64
 source = "refs/OpenGP/games/mkgp2/config/symbols.txt:12290; refs/mkgp2-decomp/src/game/clFlowCard.cpp:2958; USA constructor disassembled in build/evidence/memcard/mc1/flow-init.txt"
 why = "Observe the card-flow object for normal input scripting and screenshots. The shim retains the original prologue and constructor."
+
+[[patch]]
+space = "dol"
+address = 0x80073CA4
+original_word = 0x98BF0050
+new_word = 0x989F0050
+source = "refs/mkgp2-decomp/src/game/Backup_LoadFromMemoryOrInit.c:68; USA disassembly reviewed in build/evidence/memcard/mc0/candidate-review/"
+why = "Default new-card price to free (r4=1; r5=0)."
+
+[[patch]]
+space = "dol"
+address = 0x80073CA8
+original_word = 0x98BF0051
+new_word = 0x989F0051
+source = "refs/mkgp2-decomp/src/game/Backup_LoadFromMemoryOrInit.c:69; USA disassembly reviewed in build/evidence/memcard/mc0/candidate-review/"
+why = "Default renewal price to free."
+
+[[patch]]
+space = "dol"
+address = 0x80073CAC
+original_word = 0x98BF0052
+new_word = 0x989F0052
+source = "refs/mkgp2-decomp/src/game/Backup_LoadFromMemoryOrInit.c:70; USA disassembly reviewed in build/evidence/memcard/mc0/candidate-review/"
+why = "Default transfer renewal price to free."
+
+[[patch]]
+space = "dol"
+address = 0x800A02F8
+original_word = 0x3803FFFF
+new_word = 0x60000000
+source = "refs/Nintendont/kernel/TRI.c:230; USA disassembly reviewed in build/evidence/memcard/mc0/candidate-review/"
+why = "Keep the signed plays-left value already in r0 instead of subtracting one."
+
+[[patch]]
+space = "dol"
+address = 0x8008ABF8
+original_word = 0x4BFE937D
+new_word = 0x38600000
+source = "refs/mkgp2-decomp/include/game/nsWakeup/clCardPrinterChecker.h:78; USA disassembly reviewed in build/evidence/memcard/mc0/candidate-review/"
+why = "SelectCleaning in SetupCleaning: skip the USA weekly cleaning offer."
+
+[[patch]]
+space = "dol"
+address = 0x8008ADB8
+original_word = 0x4BFE91BD
+new_word = 0x38600000
+source = "refs/mkgp2-decomp/include/game/nsWakeup/clCardPrinterChecker.h:78; USA disassembly reviewed in build/evidence/memcard/mc0/candidate-review/"
+why = "SelectCleaning in RemainCardJobEnd: skip the same weekly offer after eject."

@@ -51,3 +51,21 @@ class CardSessionTests(unittest.TestCase):
         self.assertFalse(session.done)
         session.update(data + 'CARD: read 69 crc=12345678\n', 42, True, screens)
         self.assertTrue(session.done)
+
+
+class FiveGamesTests(unittest.TestCase):
+    def test_requires_five_distinct_ejections(self):
+        from card_session import CardFiveGames
+        session = CardFiveGames()
+        data = 'RUN: wait=900 state=45 cup=1 round=0 start=1 end=1\n'
+        for game in range(1, 6):
+            data += 'RESULT: scene created wait=900 object=80000000\n'
+            session.update(data, game * 10, True, {})
+            self.assertFalse(session.allow_drive)
+            self.assertFalse(session.done)
+            data += 'CARD: write 69 crc=12345678 track=0\nCARD: eject\nCARD: taken\n'
+            session.update(data, game * 10 + 1, True, {})
+            self.assertEqual(session.taken, game)
+            self.assertEqual(session.done, game == 5)
+            self.assertEqual(session.allow_drive, game < 5)
+        self.assertTrue(session.result()['passed'])

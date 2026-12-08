@@ -283,6 +283,35 @@ def snapshot_backup(remote, layout, output):
     return True
 
 
+def seed_backup(remote, image, layout, source, output):
+    manifest = json.loads(image.with_suffix('.manifest.json').read_text())
+    suffix = ('-doubledash' if manifest.get('controller_layout') == 'doubledash' else '') + ('-memcard' if manifest.get('memory_card') else '')
+    # Both read functions are linked in all builds; take symbols for the actual layout.
+    symbols_path = ROOT / 'build/shim' / ('shim' + suffix + '.symbols')
+    if not 0x81760000 <= layout['backup_address'] <= 0x817a0000 - 0x10000:
+        raise RuntimeError('backup seed lies outside the shim')
+    symbols = {p[2]: int(p[0], 16) for line in symbols_path.read_text().splitlines() if len(p := line.split()) == 3}
+    addresses = [symbols['shim_exi_read_reg'], symbols['shim_exi_read_block']]
+    for address in addresses:
+        if remote.query(f'Z0,{address:x},4') != 'OK':
+            raise RuntimeError('could not arm first backup-read breakpoint')
+    remote.send('c')
+    if not remote.receive().startswith(('T', 'S')):
+        raise RuntimeError('first backup read did not stop')
+    payload = source.read_bytes()
+    base = layout['backup_address']
+    for offset in range(0, len(payload), 1024):
+        chunk = payload[offset:offset + 1024]
+        if remote.query(f'M{base + offset:x},{len(chunk):x}:' + chunk.hex()) != 'OK':
+            raise RuntimeError('operator backup seed failed')
+        if remote.read(base + offset, len(chunk)) != chunk:
+            raise RuntimeError('operator backup seed readback differs')
+    for address in addresses:
+        remote.query(f'z0,{address:x},4')
+    (output / 'backup-seed.json').write_text(json.dumps({'sha256': hashlib.sha256(payload).hexdigest(), 'address': hex(base), 'bytes': len(payload), 'scope': 'shim operator backup only, before first read'}) + '\n')
+    remote.send('c')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--name', required=True)
@@ -300,6 +329,9 @@ def main():
     parser.add_argument('--menu-coin', action='store_true', help='send one virtual coin before menu pulses for reference parity')
     parser.add_argument('--finish-race', action='store_true', help='require three laps, a goal and a captured results screen, then exit')
     parser.add_argument('--card', choices=('create', 'load'), help='script the optional card flow through normal controller inputs')
+    parser.add_argument('--card-five-games', action='store_true', help='MC2: finish five separate games on one RAM card')
+    parser.add_argument('--backup-seed', type=Path, help='seed only the shim operator backup before its first read')
+    parser.add_argument('--rtc', type=int, help='fixed Unix clock for seeded-backup tests')
     parser.add_argument('--card-session', action='store_true', help='MC1: after the race, verify eject, another game, test-menu restart and RAM-card reload')
     parser.add_argument('--race-smoke', action='store_true', help='stop after a player race starts with steering/throttle and kart movement')
     parser.add_argument('--trigger-origin', type=int, choices=range(71), metavar='0..70',
@@ -313,6 +345,10 @@ def main():
     args = parser.parse_args()
     if args.card:
         args.menus = True
+    if args.card_five_games and (not (args.card == 'create' and args.finish_race) or args.card_session):
+        parser.error('--card-five-games requires --card create --finish-race without --card-session')
+    if args.backup_seed and len(args.backup_seed.read_bytes()) != 65536:
+        parser.error('--backup-seed needs a full 64 KiB operator image')
     if args.card_session and not (args.card == 'create' and args.finish_race):
         parser.error('--card-session requires --card create --finish-race')
     if args.race_smoke and args.finish_race:
@@ -393,6 +429,9 @@ def main():
                 'Core.SlotB': '255', 'Core.MMU': 'True', 'Core.RAMOverrideEnable': 'True',
                 'Core.MEM1Size': '25165824', 'Core.EnableCheats': 'False',
                 'Interface.UsePanicHandlers': 'False', 'Interface.ConfirmStop': 'False'}
+    if args.rtc is not None:
+        settings['Core.EnableCustomRTC'] = 'True'
+        settings['Core.CustomRTCValue'] = str(args.rtc)
     settings['Input.BackgroundInput'] = 'True'
     settings['Display.Fullscreen'] = 'False'
     if args.card:
@@ -446,11 +485,16 @@ def main():
     card_screens = {}
     card_capture = None
     card_session = None
+    if args.card_session or args.card_five_games:
+        (output / 'card_session.py').write_bytes((ROOT / 'tools/card_session.py').read_bytes())
     if args.card_session:
         from card_session import CardRamSession
         card_session = CardRamSession()
+    if args.card_five_games:
+        from card_session import CardFiveGames
+        card_session = CardFiveGames()
     with tempfile.TemporaryDirectory(prefix='gp2-port-') as temporary, (output / 'console.log').open('w') as console:
-        if args.poison_bss or args.backup_snapshot or args.expect_fault:
+        if args.poison_bss or args.backup_snapshot or args.expect_fault or args.backup_seed:
             command.extend(['-C', 'Dolphin.Interface.DebugModeEnabled=True',
                             '-C', f'Dolphin.General.GDBSocket={temporary}/debug.sock'])
             (output / 'command.json').write_text(json.dumps(command, indent=2) + '\n')
@@ -459,9 +503,11 @@ def main():
         deadline = began + args.seconds
         sent = []
         try:
-            if args.poison_bss or args.backup_snapshot or args.expect_fault:
+            if args.poison_bss or args.backup_snapshot or args.expect_fault or args.backup_seed:
                 from dolphin_g0 import Remote
-                layout = json.loads(args.image.with_suffix('.manifest.json').read_text())['compiler_build']['layout']
+                manifest = json.loads(args.image.with_suffix('.manifest.json').read_text())
+                variant = ('doubledash-' if manifest.get('controller_layout') == 'doubledash' else '') + 'memcard' if manifest.get('memory_card') else manifest.get('controller_layout', 'arcade')
+                layout = (manifest['compiler_build'] if variant == 'arcade' else manifest['compiler_build'][variant])['layout']
                 remote = Remote(f'{temporary}/debug.sock', deadline, process)
                 if args.poison_bss:
                     debug_result = poison_bss(remote, layout, deadline, process)
@@ -473,7 +519,10 @@ def main():
                         address = fault_symbols['shim_panel_stopped']
                         if remote.query(f'Z0,{address:x},4') != 'OK':
                             raise RuntimeError('could not arm terminal panel breakpoint')
-                    remote.send('c')
+                    if args.backup_seed:
+                        seed_backup(remote, args.image, layout, args.backup_seed, output)
+                    else:
+                        remote.send('c')
             while process.poll() is None and time.monotonic() < deadline:
                 if args.snapshot_audio_at is not None and audio_result is None and time.monotonic() - began >= args.snapshot_audio_at:
                     audio_result = snapshot_audio(user, output)
@@ -505,7 +554,7 @@ def main():
                     if args.card:
                         if card_capture:
                             label, requested, previous, pressed = card_capture
-                            if pressed is None and now - requested >= 1.5:
+                            if pressed is None and now - requested >= (4 if label.startswith('card-check') else 1.5):
                                 write(pipe_fd, b'PRESS D_UP\n')
                                 pressed = now
                                 card_capture = (label, requested, previous, pressed)
@@ -567,7 +616,7 @@ def main():
                                 menu_next = now + 1
                         if (menu_started and menu_release is None and now >= menu_next and
                             state in {2,4,9,11,13,15,19,21,27,37} and
-                            (not last_drive_wait or (card_session and card_session.phase in ('second', 'warm_load'))) and
+                            (not last_drive_wait or (card_session and card_session.allow_menus)) and
                             card_capture is None):
                             write(pipe_fd, b'PRESS R\n')
                             sent.append({'seconds': now - began, 'frame': frame, 'state': state, 'command': 'PRESS R'})
@@ -777,8 +826,14 @@ def main():
         (output / 'card-screens.json').write_text(json.dumps(card_screens, indent=2) + '\n')
         if card_session:
             session_result = card_session.result()
-            checks['RAM card survives eject, another game and test-menu warm restart'] = session_result['passed']
+            checks['five separate saved/ejected games' if args.card_five_games else 'RAM card survives eject, another game and test-menu warm restart'] = session_result['passed']
             (output / 'card-session.json').write_text(json.dumps(session_result, indent=2) + '\n')
+            if args.card_five_games:
+                from memcard import check_card
+                dumps = re.findall(r'CARD: track=0 offset=0 data=([0-9a-f]+).*?CARD: track=0 offset=24 data=([0-9a-f]+).*?CARD: track=0 offset=48 data=([0-9a-f]+)', data, re.S)
+                lives = [check_card(bytes.fromhex(''.join(parts)))['plays_left'] for parts in dumps]
+                checks['five games keep the original plays-left value'] = len(lives) >= 5 and set(lives) == {50}
+                (output / 'plays-left.json').write_text(json.dumps(lives) + '\n')
             chunks = re.findall(r'CARD: track=0 offset=(\d+) data=([0-9a-f]+)', data)
             track = bytearray(69)
             found = set()
@@ -793,7 +848,7 @@ def main():
                 from memcard import check_card
                 try:
                     card_format = check_card(track)
-                    checks['RAM track checksum, markers and version match'] = card_format['crc32'] == session_result['saved_crc32']
+                    checks['RAM track checksum, markers and version match'] = (args.card_five_games or card_format['crc32'] == session_result['saved_crc32'])
                     (output / 'ram-card.json').write_text(json.dumps(card_format, indent=2) + '\n')
                 except ValueError:
                     checks['RAM track checksum, markers and version match'] = False

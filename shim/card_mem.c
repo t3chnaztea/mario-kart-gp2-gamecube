@@ -6,6 +6,7 @@
  */
 #ifdef GP2_MEMCARD
 #include "card_mem.h"
+#include "mc_exi.h"
 extern void shim_report_impl(const char *, ...);
 extern void shim_board_fail(const char *, uint32_t);
 #ifdef GP2_CARD_HOST
@@ -15,7 +16,7 @@ extern void shim_board_fail(const char *, uint32_t);
 #endif
 ShimVirtualCard shim_virtual_card PERSIST;
 static uint8_t rx[260], tx[256], options[249];
-static unsigned rx_used, tx_used, command, option_size, position, remove_after;
+static unsigned rx_used, tx_used, command, option_size, position, remove_after, write_polls, write_late;
 
 uint32_t shim_card_crc32(const void *data, unsigned length) {
     const uint8_t *p = data;
@@ -53,7 +54,7 @@ static void record_track(unsigned track) {
 static void enquiry(void) {
     static const char version[] = "AP:S1234-5678,OS:S9012-3456,0000";
     unsigned payload = 0, mask = 0, status = 0x30;
-    if (remove_after && !--remove_after) {
+    if (remove_after && (!shim_mc_card_pending() || write_late) && !--remove_after) {
         position = 0;
         shim_report_impl("CARD: taken\n");
     }
@@ -83,9 +84,14 @@ static void enquiry(void) {
             }
             shim_virtual_card.present = 1;
             shim_virtual_card.valid_tracks |= selected;
+            shim_mc_card_changed(); write_polls = write_late = 0;
         }
         /* Repeated enquiries must not execute the write again. */
         option_size = 0;
+        if (shim_mc_card_pending()) {
+            if (++write_polls <= 4) status = 0x33;
+            else if (!write_late) { write_late = 1; shim_report_impl("MC: commit late\n"); }
+        }
         break;
     }
     case 0x80:

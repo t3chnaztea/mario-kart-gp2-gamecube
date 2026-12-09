@@ -84,3 +84,31 @@ class ReaderTests(unittest.TestCase):
         rows = self.run_reader([packet(0xb0)+b'\5', packet(0x53, b'010'+track)+b'\5',
                                 packet(0x53, b'010bad')+b'\5', packet(0x33, b'010')+b'\5'])
         self.assertEqual(self.reply(rows[3])[6:-2], track)
+
+    def backend_script(self, busy_polls, complete):
+        track = bytes(range(69))
+        scripts = ['W ' + (packet(0xb0) + b'\5').hex()] + ['R'] * 9 + ['P 1']
+        scripts += ['W ' + (packet(0x53, b'010' + track) + b'\5').hex()] + ['R'] * 9
+        for i in range(busy_polls - 1):
+            scripts += ['W 05'] + ['R'] * 9
+        if complete:
+            scripts += ['P 0', 'W 05'] + ['R'] * 9
+        scripts += ['C']
+        lines = subprocess.run([self.exe], input='\n'.join(scripts) + '\n', capture_output=True,
+                               text=True, check=True).stdout.splitlines()
+        count = int(lines.pop())
+        replies = [bytes.fromhex(''.join(lines[i:i+9])) for i in range(0, len(lines), 9)]
+        return replies, count
+
+    def test_write_reports_running_until_backend_finishes_and_queues_once(self):
+        replies, count = self.backend_script(2, True)
+        self.assertEqual(self.reply(replies[1])[5], ord('3'))
+        self.assertEqual(self.reply(b'\6' + replies[2])[5], ord('3'))
+        self.assertEqual(self.reply(b'\6' + replies[3])[5], ord('0'))
+        self.assertEqual(count, 1)
+
+    def test_late_backend_returns_ram_success_after_four_busy_polls(self):
+        replies, count = self.backend_script(6, False)
+        statuses = [self.reply(replies[1])[5]] + [self.reply(b'\6' + r)[5] for r in replies[2:]]
+        self.assertEqual(statuses, list(b'333300'))
+        self.assertEqual(count, 1)

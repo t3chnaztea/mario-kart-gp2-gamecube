@@ -6,4 +6,8 @@ int mc_exi_probe(McDevice *, unsigned);
 int mc_exi_read_sector(void *, unsigned, uint8_t *);
 void shim_mc_boot(uint8_t *);
 void shim_mc_attract(void);
+void shim_mc_tick(uint32_t, unsigned, unsigned);
+void shim_mc_card_changed(void);
+unsigned shim_mc_card_pending(void);
+void shim_mc_before_reboot(void);
 #endif

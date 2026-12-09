@@ -13,12 +13,16 @@ static uint32_t last_state = 0xffffffffu;
 #ifdef GP2_MEMCARD
 #include "mc_exi.h"
 void *shim_card_flow;
+static unsigned card_results, card_last_state = ~0u;
 static uint32_t last_card_stage = ~0u, last_card_page = ~0u;
 #endif
 extern void shim_vi_original(void);
 extern void *shim_result_original(void);
 void *shim_result_create(void) {
     void *result = shim_result_original();
+    #ifdef GP2_MEMCARD
+    card_results = 1;
+    #endif
     shim_report_impl("RESULT: scene created wait=%u object=%08x\n", waits, (uintptr_t)result);
     return result;
 }
@@ -57,8 +61,14 @@ static void drive_observation(uint32_t state) {
         *(const uint32_t *)(entry + 0x50), *(const uint32_t *)(entry + 4),
         *(const uint32_t *)(entry + 0x70), *(const uint32_t *)paths,
         ((const uint8_t *)kart)[0x2b8], matrix[3], matrix[11], point[1], point[3]);
+#ifdef GP2_MEMCARD
+    /* USA g_totalLaps806D0FA8, symbols38329; RaceScene_RenderPass.cpp611. */
+    shim_report_impl("AXIS: w=%u m00=%08x m02=%08x m20=%08x m22=%08x expected=%u\n", waits,
+                     matrix[0], matrix[2], matrix[8], matrix[10], *(volatile uint32_t *)0x806d0fa8);
+#else
     shim_report_impl("AXIS: w=%u m00=%08x m02=%08x m20=%08x m22=%08x\n", waits,
                      matrix[0], matrix[2], matrix[8], matrix[10]);
+#endif
 }
 void shim_heap_observe(HeapDesc *heap) {
     int enabled = SDK_DISABLE_INTERRUPTS();
@@ -77,11 +87,27 @@ void shim_heap_observe(HeapDesc *heap) {
     SDK_RESTORE_INTERRUPTS(enabled);
 }
 void shim_heap_failed(void) { ++failures; shim_report_impl("FAIL: game heap allocation failed\n"); }
+/* Work on both sides of the sleep: rendering can consume a retrace before
+ * the game next calls VIWaitForRetrace. The queue deduplicates by the SDK's
+ * actual retrace counter, so this still issues at most one command per frame.
+ * SDK vi.c:527 sleeps until that counter changes. Both calls are thread code. */
+#ifdef GP2_MEMCARD
+static void card_tick(void) {
+    uint32_t state = *(volatile uint32_t *)0x806ced74;
+    if (state == 44 && card_last_state != 44) card_results = 0;
+    card_last_state = state;
+    shim_mc_tick(waits, (state != 44 && state != 45) || card_results, state == 4);
+}
+#endif
 void shim_vi_wait(void) {
+#ifdef GP2_MEMCARD
+    card_tick();
+#endif
     shim_vi_original();
     ++waits;
     uint32_t state = *(volatile uint32_t *)0x806ced74;
 #ifdef GP2_MEMCARD
+    card_tick();
     if (state == 4) shim_mc_attract();
     if (state == 9 && in_ram(shim_card_flow, 0x20)) {
         const uint8_t *flow = shim_card_flow;

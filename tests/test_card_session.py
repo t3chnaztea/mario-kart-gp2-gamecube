@@ -84,3 +84,33 @@ class FiveGamesTests(unittest.TestCase):
             self.assertEqual(session.done, game == 5)
             self.assertEqual(session.allow_drive, game < 5)
         self.assertTrue(session.result()['passed'])
+
+
+class CommitSessionTests(unittest.TestCase):
+    def test_requires_a_durable_commit_within240frames(self):
+        from card_session import CardCommitSession
+        data = 'RUN: wait=900 state=45 cup=7 round=0 start=1 end=1\nCARD: write 69 crc=12345678 track=0\n'
+        for line, passed in (('', False), ('MC: commit ok seq=2 waits=231 frames=231\n', True),
+                             ('MC: commit ok seq=2 waits=241 frames=241\n', False)):
+            session = CardCommitSession()
+            session.update(data + line, 1, True, {})
+            self.assertEqual(session.done, bool(line))
+            self.assertEqual(session.result()['passed'], passed)
+    def test_neutral_inputs_after_goal_do_not_confirm_another_race(self):
+        from card_session import CardCommitSession
+        session = CardCommitSession()
+        self.assertEqual(session.update('', 0, True, {}),
+                         ['RELEASE R', 'SET R 0', 'SET MAIN 0.5 0.5'])
+        self.assertEqual(session.update('', 10, True, {}), [])
+        self.assertFalse(session.allow_menus)
+        self.assertFalse(session.allow_drive)
+
+    def test_rank_prompt_is_confirmed_but_input_stops_when_write_starts(self):
+        from card_session import CardCommitSession
+        session = CardCommitSession()
+        self.assertEqual(session.label('card-check'), 'card-check')
+        data = 'RESULT: scene created wait=900 object=80000000\n'
+        self.assertIn('PRESS R', session.update(data, 0, True, {}))
+        data += 'CARD: write 69 crc=12345678 track=0\n'
+        self.assertIn('RELEASE R', session.update(data, .1, True, {}))
+        self.assertEqual(session.update(data, 10, True, {}), [])

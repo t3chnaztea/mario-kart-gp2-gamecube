@@ -55,7 +55,7 @@ def drive_commands(data, last_wait, origin=0):
     if lap >= 0x80000000:
         lap -= 0x100000000  # PathEntry.lap starts at -1 before the start line.
     return {'frame': w, 'lap': lap, 'node': int(fields['node']),
-            'goal': int(fields['goal']), 'steer': steer, 'gas': gas,
+            'goal': int(fields['goal']), 'required_laps': int(fields.get('expected', '3')), 'steer': steer, 'gas': gas,
             'commands': ['RELEASE R', f'SET MAIN {axis:.6f} 0.5', f'SET R {trigger:.6f}']}
 
 
@@ -334,6 +334,7 @@ def main():
     parser.add_argument('--card-five-games', action='store_true', help='MC2: finish five separate games on one RAM card')
     parser.add_argument('--backup-seed', type=Path, help='seed only the shim operator backup before its first read')
     parser.add_argument('--rtc', type=int, help='fixed Unix clock for seeded-backup tests')
+    parser.add_argument('--card-commit', action='store_true', help='finish one race and require its durable memory-card commit')
     parser.add_argument('--card-session', action='store_true', help='MC1: after the race, verify eject, another game, test-menu restart and RAM-card reload')
     parser.add_argument('--race-smoke', action='store_true', help='stop after a player race starts with steering/throttle and kart movement')
     parser.add_argument('--trigger-origin', type=int, choices=range(71), metavar='0..70',
@@ -354,6 +355,8 @@ def main():
             parser.error('source image and reference files are read-only')
     if args.card:
         args.menus = True
+    if args.card_commit and (not (args.card and args.finish_race) or args.card_session or args.card_five_games):
+        parser.error('--card-commit requires --card create|load --finish-race without another session')
     if args.card_five_games and (not (args.card == 'create' and args.finish_race) or args.card_session):
         parser.error('--card-five-games requires --card create --finish-race without --card-session')
     if args.backup_seed and len(args.backup_seed.read_bytes()) != 65536:
@@ -511,11 +514,14 @@ def main():
     card_screens = {}
     card_capture = None
     card_session = None
-    if args.card_session or args.card_five_games:
+    if args.card_session or args.card_five_games or args.card_commit:
         (output / 'card_session.py').write_bytes((ROOT / 'tools/card_session.py').read_bytes())
     if args.card_session:
         from card_session import CardRamSession
         card_session = CardRamSession()
+    if args.card_commit:
+        from card_session import CardCommitSession
+        card_session = CardCommitSession()
     if args.card_five_games:
         from card_session import CardFiveGames
         card_session = CardFiveGames()
@@ -575,7 +581,7 @@ def main():
                             write(pipe_fd, (text + '\n').encode())
                             sent.append({'seconds': now - began, 'frame': frame,
                                          'command': text, 'card_session_phase': card_session.phase})
-                        if card_session.done:
+                        if card_session.done and (not args.card_commit or post_capture_heap):
                             break
                     if args.card:
                         if card_capture:
@@ -653,7 +659,7 @@ def main():
                         observation = drive_commands(data, last_drive_wait, origin)
                         if observation:
                             last_drive_wait = observation['frame']
-                            if observation['goal'] and observation['lap'] >= 3:
+                            if observation['goal'] and observation['lap'] >= observation['required_laps']:
                                 race_goal = observation
                                 observation['commands'] = ['RELEASE R', 'SET R 0', 'SET MAIN 0.5 0.5']
                             if args.race_smoke and (pedal_probe.frame is not None or pedal_probe.results or
@@ -852,7 +858,7 @@ def main():
         (output / 'card-screens.json').write_text(json.dumps(card_screens, indent=2) + '\n')
         if card_session:
             session_result = card_session.result()
-            checks['five separate saved/ejected games' if args.card_five_games else 'RAM card survives eject, another game and test-menu warm restart'] = session_result['passed']
+            checks['durable memory card commit' if args.card_commit else 'five separate saved/ejected games' if args.card_five_games else 'RAM card survives eject, another game and test-menu warm restart'] = session_result['passed']
             (output / 'card-session.json').write_text(json.dumps(session_result, indent=2) + '\n')
             if args.card_five_games:
                 from memcard import check_card
@@ -888,7 +894,7 @@ def main():
     if args.finish_race:
         minima = [int(v) for v in re.findall(r'HEAP: minimum=(\d+)', data)]
         failed = [int(v) for v in re.findall(r'allocations=\d+ failures=(\d+)', data)]
-        race_checks = {'three-lap player goal observed': race_goal is not None,
+        race_checks = {'native player goal observed' if race_goal and race_goal.get('required_laps', 3) != 3 else 'three-lap player goal observed': race_goal is not None,
                        'results scene reached and captured': result_screenshot is not None,
                        'heap checkpoint follows saved results frame': post_capture_heap,
                        'heap low-water mark exceeds 256 KiB': bool(minima) and min(minima) > 256 * 1024,

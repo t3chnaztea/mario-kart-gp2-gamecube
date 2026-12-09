@@ -5,6 +5,9 @@
  * its own stack and the test-menu toggle, then resets all other shim state.
  */
 #include "baseboard.h"
+#ifdef GP2_MEMCARD
+#include "mc_exi.h"
+#endif
 static uint8_t saved_region[256] __attribute__((section(".persist")));
 static unsigned test_mode __attribute__((section(".persist")));
 static uint8_t bounce[0x8000] __attribute__((aligned(32)));
@@ -55,6 +58,9 @@ void shim_reboot(unsigned mode, const uint8_t *save) {
     ((void (*)(int))0x8025f7cc)(1); /* VISetBlack */
     ((void (*)(void))0x8025f630)(); /* VIFlush */
     ((void (*)(void))0x8025e940)(); /* VIWaitForRetrace */
+    #ifdef GP2_MEMCARD
+    shim_mc_before_reboot();
+    #endif
     SDK_DISABLE_INTERRUPTS();
     shim_reboot_switch_stack();
 }

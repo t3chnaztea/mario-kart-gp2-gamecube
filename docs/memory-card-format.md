@@ -1,7 +1,8 @@
 # Memory card file format
 
 This describes the version 1 source format. MC3 implements its read side.
-The write path and console checks are still pending. The file uses 11 GameCube
+MC4 implements file creation and player-card commits, tested in Dolphin.
+Operator-backup writes and console checks are still pending. The file uses 11 GameCube
 blocks of 8,192 bytes. All integers are big endian. No game or save bytes are
 included in this repository.
 
@@ -48,7 +49,7 @@ It stays unchanged during saves. It is not the player's name or card checksum.
 | 24 | 4 | CRC-32 of backup 0 |
 | 28 | 4 | CRC-32 of backup 1 |
 | 32 | 207 | Three 69-byte reader tracks, in track order |
-| 239 | 7,949 | Reserved, zero |
+| 239 | 7,949 | Reserved, `0xFF` on new writes |
 | 8,188 | 4 | CRC-32 of bytes 0 through 8,187 |
 
 Flags use bit 0 for card present, bits 8–10 for the valid track mask, and bits
@@ -60,6 +61,11 @@ The newest valid metadata record wins. Sequence comparison handles unsigned
 32-bit wrap. One invalid record falls back to the other. Both invalid records
 prevent loading the file. The selected backup must match its CRC. If it does
 not, the other valid backup can be loaded.
+
+Readers ignore the reserved byte values but include them in the CRC. Early
+host fixtures used zero padding and remain readable. New writes leave this
+padding erased, so a metadata commit programs three 128-byte pages instead
+of programming all 64 pages in the sector.
 
 Both backup CRCs remain in every metadata record. A single current-backup CRC
 would lose the fallback after two later card-only commits made both metadata

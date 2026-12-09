@@ -172,3 +172,44 @@ class CardFiveGames:
 
     def result(self):
         return {'passed': self.done, 'phase': self.phase, 'finished_sessions': self.taken}
+
+
+class CardCommitSession(CardRamSession):
+    """MC4 stops after one race and its durable commit. Cold boot follows."""
+    def __init__(self):
+        super().__init__()
+        self.commit = None
+
+    def label(self, label):
+        # This session loads once. The CLI's load check uses the plain label.
+        return label
+
+    def update(self, data, now, goal, screens):
+        commands = []
+        while self.events and self.events[0][0] <= now:
+            commands.append(self.events.pop(0)[1])
+        if self.phase == 'first' and goal:
+            self.phase = 'wait_commit'
+            commands = ['RELEASE R', 'SET R 0', 'SET MAIN 0.5 0.5']
+        writes = re.findall(r'CARD: write 69 crc=([0-9a-f]{8}) track=0', data)
+        if self.phase == 'wait_commit' and not writes and 'RESULT: scene created ' in data and now >= self.next_pulse:
+            # Native rank/item choices can wait indefinitely before card_save.
+            # Confirm those through the normal pad, then stop all input as
+            # soon as the write starts so no later course is selected.
+            commands.append('PRESS R')
+            self.schedule(now, [(0.25, 'RELEASE R')])
+            self.next_pulse = now + 2
+        if writes and self.events:
+            self.events.clear()
+            commands += ['RELEASE R', 'SET R 0']
+        commits = re.findall(r'MC: commit ok seq=(\d+) waits=(\d+) frames=(\d+)', data)
+        if commits:
+            self.commit = dict(zip(('sequence', 'waits', 'frames'), map(int, commits[-1])))
+        if self.phase == 'wait_commit' and writes and self.commit:
+            self.saved_crc = writes[-1]
+            self.phase = 'complete'
+        return commands
+
+    def result(self):
+        return {'passed': self.done and self.commit is not None and self.commit['frames'] < 240,
+                'phase': self.phase, 'saved_crc32': self.saved_crc, 'commit': self.commit}

@@ -101,6 +101,12 @@ class ControllerDriverTests(unittest.TestCase):
         return (f'DRIVE: w=60 lap={lap} node=0 goal=0 x=00000000 z=00000000 tx={word(x)} tz={word(z)}\n'
                 'AXIS: w=60 m00=3f800000 m02=00000000 m20=00000000 m22=3f800000\n')
 
+    def test_native_lap_limit_is_observed_with_legacy_three_lap_default(self):
+        data = self.sample(2, 0, 100)
+        self.assertEqual(drive_commands(data, 0)['required_laps'], 3)
+        data = data.replace('m22=3f800000', 'm22=3f800000 expected=2')
+        self.assertEqual(drive_commands(data, 0)['required_laps'], 2)
+
     def test_initial_negative_lap_cannot_look_like_a_finished_race(self):
         result = drive_commands(self.sample(0xffffffff, 0, 100), 0)
         self.assertEqual(result['lap'], -1)

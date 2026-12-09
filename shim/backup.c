@@ -1,4 +1,5 @@
-/* Baseboard EXI API stand-in. RAM only; no memory card or file writes.
+/* Baseboard EXI API stand-in. Optional memory-card persistence is queued;
+ * these game callbacks only copy RAM and mark dirty generations.
  * API/ABI: refs/mkgp2-decomp/src/triforce/amexi.c.
  * Backup size/erased value: refs/Nintendont/kernel/EXI.c:128.
  */
@@ -34,7 +35,11 @@ int shim_exi_connect(int channel, unsigned device) {
 int shim_exi_disconnect(int channel) { return channel == 0; }
 int shim_exi_write_reg(int channel, unsigned device, uint16_t address, uint8_t value) {
     if (!valid(channel, device)) return 0;
-    backup[address] = value; return 1;
+    backup[address] = value;
+#ifdef GP2_MEMCARD
+    shim_mc_backup_changed(address, 1);
+#endif
+    return 1;
 }
 int shim_exi_read_reg(int channel, unsigned device, uint16_t address, uint8_t *value) {
     if (!valid(channel, device) || !value) return 0;
@@ -44,6 +49,9 @@ int shim_exi_write_block(int channel, unsigned device, uint16_t address, void *b
     const uint8_t *src = buffer; (void)sync;
     if (!valid(channel, device) || length > sizeof(backup) - address) return 0;
     for (unsigned i = 0; i < length; ++i) backup[address + i] = src[i];
+#ifdef GP2_MEMCARD
+    shim_mc_backup_changed(address, length);
+#endif
     return 1;
 }
 int shim_exi_read_block(int channel, unsigned device, uint16_t address, void *buffer, uint32_t length, int sync) {

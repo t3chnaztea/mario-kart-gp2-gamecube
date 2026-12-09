@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -47,7 +48,7 @@ class StoreTests(unittest.TestCase):
         path.write_bytes(raw)
         result = json.loads(subprocess.run([self.exe, path, output, str(mode), str(cutoff), str(failure)],
                                            text=True, capture_output=True, check=True).stdout)
-        self.assertEqual(result['max_commands_per_frame'], 1)
+        self.assertLessEqual(result['max_commands_per_frame'], 1)
         self.assertEqual(path.read_bytes(), raw)
         return output.read_bytes(), result
 
@@ -137,3 +138,104 @@ class StoreTests(unittest.TestCase):
             with self.subTest(mode=mode):
                 _, result = self.execute(self.fixture(), mode)
                 self.assertEqual((result['erases'], result['programs'], result['durable']), (0, 0, 0))
+
+    def pattern(self):
+        return bytes((i * 17 + 5) & 255 for i in range(32768))
+
+    def selected_backup(self, raw):
+        r = inspect_raw(raw)
+        first = 3 + r['save']['backup_index'] * 4
+        return r['_contents'][first * SECTOR:(first + 4) * SECTOR]
+
+    def test_backup_flush_and_cold_load_use_actual_c(self):
+        after, result = self.execute(self.fixture(3), 100)
+        self.assertEqual((result['backup_flushes'], result['backup_durable'], result['erases']), (1, 1, 5))
+        self.assertEqual(self.selected_backup(after), self.pattern())
+        again, cold = self.execute(after, 110)
+        self.assertEqual(again, after)
+        self.assertEqual(cold['loaded_backup_crc'], zlib.crc32(self.pattern()))
+        for e in inspect_raw(self.fixture(3))['files'][:3]:
+            for n in e['chain']:
+                self.assertEqual(after[n * SECTOR:(n + 1) * SECTOR], self.fixture(3)[n * SECTOR:(n + 1) * SECTOR])
+
+    def test_identical_backup_write_is_deduplicated_before_erase(self):
+        before = self.fixture()
+        after, result = self.execute(before, 101)
+        self.assertEqual(after, before)
+        self.assertEqual((result['backup_flushes'], result['erases'], result['backup_durable']), (0, 0, 1))
+
+    def test_regular_flush_rate_limit_and_64bit_clock(self):
+        _, limited = self.execute(self.fixture(), 102)
+        self.assertEqual((limited['backup_flushes'], limited['backup_generation'], limited['backup_durable']), (1, 2, 1))
+        _, expired = self.execute(self.fixture(), 106)
+        self.assertEqual((expired['backup_flushes'], expired['backup_durable']), (2, 2))
+
+    def test_warm_force_bypasses_rate_quiet_and_reader_wait(self):
+        after, result = self.execute(self.fixture(), 103)
+        self.assertEqual((result['backup_flushes'], result['backup_durable']), (2, 2))
+        expected = bytearray(self.pattern()); expected[13] ^= 1
+        self.assertEqual(self.selected_backup(after), expected)
+
+    def test_busy_reader_and_continuous_writes_delay_flush(self):
+        _, busy = self.execute(self.fixture(), 105)
+        self.assertEqual(busy['backup_flushes'], 1)
+        self.assertGreater(busy['frames'], 300)
+        before = self.fixture()
+        after, active = self.execute(before, 104)
+        self.assertEqual(after, before)
+        self.assertEqual(active['backup_flushes'], 0)
+
+    def test_player_commit_preempts_backup_within240retraces(self):
+        after, result = self.execute(self.fixture(), 107)
+        self.assertEqual((result['durable'], result['backup_flushes']), (1, 1))
+        self.assertTrue(0 < result['card_delay'] < 240)
+        self.assertEqual(self.selected_backup(after), self.pattern())
+
+    def test_backup_power_cuts_and_partial_crc_page_preserve_previous_backup(self):
+        before = self.fixture(3)
+        for cutoff in (1, 100, 120, 250, 400, 600, 620):
+            with self.subTest(cutoff=cutoff):
+                after, _ = self.execute(before, 108, cutoff=cutoff)
+                self.assertIn(self.selected_backup(after), (b'\xff' * 32768, self.pattern()))
+        after, failed = self.execute(before, 108, failure=259)
+        self.assertEqual(failed['failed'], 1)
+        self.assertEqual(self.selected_backup(after), b'\xff' * 32768)
+
+    def test_backup_fallback_survives_repeated_card_only_commits(self):
+        raw, _ = self.execute(self.fixture(), 103)
+        raw, _ = self.execute(raw, 1)
+        raw, _ = self.execute(raw, 2)
+        r = inspect_raw(raw); current = r['save']['backup_index']
+        block = r['files'][0]['chain'][3 + current * 4]
+        raw = bytearray(raw); raw[block * SECTOR] ^= 1
+        _, cold = self.execute(raw, 110)
+        self.assertEqual(cold['loaded_backup_fallback'], 1)
+        self.assertEqual(cold['loaded_backup_crc'], zlib.crc32(self.pattern()))
+
+    def test_background_backup_pauses_during_race(self):
+        after, result = self.execute(self.fixture(), 111)
+        self.assertEqual(result['backup_flushes'], 1)
+        self.assertEqual(self.selected_backup(after), self.pattern())
+
+    def test_new_file_then_backup_and_full_card_refusal(self):
+        raw, result = self.execute(self.fixture(saved=False), 112)
+        self.assertEqual((len(inspect_raw(raw)['files']), result['backup_flushes']), (1, 1))
+        self.assertEqual(self.selected_backup(raw), self.pattern())
+        full = formatted_card(); add_fixture_file(full, b'FULLZZ', b'full', b'\x07' * SECTOR * 49)
+        after, result = self.execute(full, 113)
+        self.assertEqual(after, full)
+        self.assertEqual(result['erases'], 0)
+
+    def test_result_exception_survives_backup_publication_in_progress(self):
+        _, result = self.execute(self.fixture(), 115)
+        self.assertEqual(result['durable'], 1)
+        self.assertEqual((result['backup_flushes'], result['backup_durable']), (2, 2))
+
+    def test_repair_after_fallback_keeps_good_copy_on_power_cut(self):
+        raw, _ = self.execute(self.fixture(), 103)
+        r = inspect_raw(raw); current = r['save']['backup_index']
+        block = r['files'][0]['chain'][3 + current * 4]
+        raw = bytearray(raw); raw[block * SECTOR] ^= 1
+        partial, result = self.execute(raw, 116, cutoff=200)
+        self.assertGreater(result['programs'], 0)
+        self.assertEqual(self.selected_backup(partial), self.pattern())

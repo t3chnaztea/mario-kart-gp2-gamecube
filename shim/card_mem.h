@@ -7,4 +7,5 @@ typedef struct {
 } ShimVirtualCard;
 extern ShimVirtualCard shim_virtual_card;
 uint32_t shim_card_crc32(const void *, unsigned);
+unsigned shim_card_idle(void);
 #endif

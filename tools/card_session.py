@@ -176,9 +176,14 @@ class CardFiveGames:
 
 class CardCommitSession(CardRamSession):
     """MC4 stops after one race and its durable commit. Cold boot follows."""
-    def __init__(self):
+    def __init__(self, wait_backup=False, capture_results=False):
         super().__init__()
         self.commit = None
+        self.wait_backup = wait_backup
+        self.backup_commit = None
+        self.capture_results = capture_results
+        self.result_captures = 0
+        self.next_capture = 0
 
     def label(self, label):
         # This session loads once. The CLI's load check uses the plain label.
@@ -192,6 +197,13 @@ class CardCommitSession(CardRamSession):
             self.phase = 'wait_commit'
             commands = ['RELEASE R', 'SET R 0', 'SET MAIN 0.5 0.5']
         writes = re.findall(r'CARD: write 69 crc=([0-9a-f]{8}) track=0', data)
+        if self.capture_results and self.phase == 'wait_commit' and not writes and 'RESULT: scene created ' in data:
+            if self.capture and self.capture in screens:
+                self.capture = None
+                self.next_capture = now + 2
+            if self.capture is None and now >= self.next_capture:
+                self.result_captures += 1
+                self.capture = f'time-attack-result-{self.result_captures:03d}'
         if self.phase == 'wait_commit' and not writes and 'RESULT: scene created ' in data and now >= self.next_pulse:
             # Native rank/item choices can wait indefinitely before card_save.
             # Confirm those through the normal pad, then stop all input as
@@ -205,11 +217,18 @@ class CardCommitSession(CardRamSession):
         commits = re.findall(r'MC: commit ok seq=(\d+) waits=(\d+) frames=(\d+)', data)
         if commits:
             self.commit = dict(zip(('sequence', 'waits', 'frames'), map(int, commits[-1])))
+        backups = re.findall(r'MC: backup ok seq=(\d+) crc=([0-9a-f]{8}) writes=(\d+) flushes=(\d+)', data)
+        if self.commit and backups:
+            seq, crc, writes_, flushes = backups[-1]
+            if 0 < ((int(seq) - self.commit['sequence']) & 0xffffffff) < 0x80000000:
+                self.backup_commit = {'sequence': int(seq), 'crc32': crc, 'writes': int(writes_), 'flushes': int(flushes)}
         if self.phase == 'wait_commit' and writes and self.commit:
             self.saved_crc = writes[-1]
-            self.phase = 'complete'
+            if not self.wait_backup or self.backup_commit:
+                self.phase = 'complete'
         return commands
 
     def result(self):
         return {'passed': self.done and self.commit is not None and self.commit['frames'] < 240,
-                'phase': self.phase, 'saved_crc32': self.saved_crc, 'commit': self.commit}
+                'phase': self.phase, 'saved_crc32': self.saved_crc, 'commit': self.commit,
+                'backup_commit': self.backup_commit}

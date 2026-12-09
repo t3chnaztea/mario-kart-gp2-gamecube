@@ -17,6 +17,8 @@ extern void shim_board_fail(const char *, uint32_t);
 ShimVirtualCard shim_virtual_card PERSIST;
 static uint8_t rx[260], tx[256], options[249];
 static unsigned rx_used, tx_used, command, option_size, position, remove_after, write_polls, write_late;
+static unsigned reader_active;
+unsigned shim_card_idle(void) { return !rx_used && !tx_used && !reader_active; }
 
 uint32_t shim_card_crc32(const void *data, unsigned length) {
     const uint8_t *p = data;
@@ -126,6 +128,7 @@ static void enquiry(void) {
             for (unsigned i = 0; i < 69; ++i) { unsigned byte = shim_virtual_card.tracks[t][i]; send(byte); sum ^= byte; }
     } else for (unsigned i = 0; i < payload; ++i) { send(version[i]); sum ^= version[i]; }
     send(3); send(sum ^ 3);
+    if (status != 0x33) reader_active = 0;
 }
 void shim_card_write(const uint8_t *data, unsigned length) {
     if (length > sizeof(rx) - rx_used) shim_board_fail("card RX overflow", length);
@@ -141,6 +144,7 @@ void shim_card_write(const uint8_t *data, unsigned length) {
         if (size < 6 || packet[size] != 3 || sum) send(0x15);
         else {
             command = packet[2]; option_size = size - 6;
+            reader_active = 1;
             for (unsigned i = 0; i < option_size; ++i) options[i] = packet[i + 6];
             send(6);
         }

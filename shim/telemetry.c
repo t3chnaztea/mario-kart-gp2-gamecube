@@ -47,6 +47,12 @@ static void drive_observation(uint32_t state) {
     }
     void *car = *(void *volatile *)0x805d2740;
     void *paths = *(void *volatile *)0x806d0fc4;
+#ifdef GP2_MEMCARD
+    /* USA TaMode_FrameUpdate800A2DB0 loads -0x597c(r13) before
+     * PathManager_UpdateAll8003B0AC; r13=806D6980. GP uses a separate
+     * manager. This changes read-only driving observations only. */
+    if (*(volatile uint32_t *)0x806d0ef4 == 1) paths = *(void *volatile *)0x806d1004;
+#endif
     if (!in_ram(car, 16) || !in_ram(paths, 0x100)) return;
     void *kart = ((void *(*)(void *))0x8004eb24)(car);
     if (!in_ram(kart, 0x2d4)) return;
@@ -129,5 +135,8 @@ void shim_vi_wait(void) {
                          *(volatile uint32_t *)0x806ced68, *(volatile uint32_t *)0x806d0ef8,
                          *(volatile uint8_t *)0x806d0ec0, *(volatile uint8_t *)0x806d0ee9);
         shim_report_impl("HEAP: minimum=%u allocations=%u failures=%u\n", low_water, allocations, failures);
+#ifdef GP2_MEMCARD
+        shim_mc_backup_stats();
+#endif
     }
 }

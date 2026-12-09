@@ -325,6 +325,8 @@ def main():
     parser.add_argument('--video-backend', choices=('Metal', 'Null'), help='Null is for CPU/audio checks only')
     parser.add_argument('--drive', action='store_true', help='drive through the normal controller from read-only track telemetry')
     parser.add_argument('--backup-snapshot', action='store_true', help='export RAM operator settings for the unpatched reference')
+    parser.add_argument('--idle-seconds', type=int, help='MC5: no-input attract interval, measured by host and native clocks')
+    parser.add_argument('--operator-volume', choices=('change', 'check'), help='MC5: normal test-menu volume change or cold check')
     parser.add_argument('--menus', action='store_true', help='pulse gas to confirm default menu choices after attract starts')
     parser.add_argument('--menu-coin', action='store_true', help='send one virtual coin before menu pulses for reference parity')
     parser.add_argument('--finish-race', action='store_true', help='require three laps, a goal and a captured results screen, then exit')
@@ -335,6 +337,8 @@ def main():
     parser.add_argument('--backup-seed', type=Path, help='seed only the shim operator backup before its first read')
     parser.add_argument('--rtc', type=int, help='fixed Unix clock for seeded-backup tests')
     parser.add_argument('--card-commit', action='store_true', help='finish one race and require its durable memory-card commit')
+    parser.add_argument('--card-backup', action='store_true', help='MC5: also wait for the subsequent operator-backup commit')
+    parser.add_argument('--time-attack', action='store_true', help='select TA through normal held-B class-screen confirmation')
     parser.add_argument('--card-session', action='store_true', help='MC1: after the race, verify eject, another game, test-menu restart and RAM-card reload')
     parser.add_argument('--race-smoke', action='store_true', help='stop after a player race starts with steering/throttle and kart movement')
     parser.add_argument('--trigger-origin', type=int, choices=range(71), metavar='0..70',
@@ -357,6 +361,10 @@ def main():
         args.menus = True
     if args.card_commit and (not (args.card and args.finish_race) or args.card_session or args.card_five_games):
         parser.error('--card-commit requires --card create|load --finish-race without another session')
+    if args.card_backup and not (args.card_commit and (args.memcard or args.memcard_b)):
+        parser.error('--card-backup requires --card-commit and a raw memory card')
+    if args.time_attack and not (args.card and (args.finish_race or args.race_smoke)):
+        parser.error('--time-attack requires a card flow and race smoke or finish')
     if args.card_five_games and (not (args.card == 'create' and args.finish_race) or args.card_session):
         parser.error('--card-five-games requires --card create --finish-race without --card-session')
     if args.backup_seed and len(args.backup_seed.read_bytes()) != 65536:
@@ -383,6 +391,15 @@ def main():
         args.drive = True
     if args.script or args.drive or args.menus:
         args.pipe = True
+    if args.operator_volume:
+        if args.card or args.script or args.drive or args.menus or args.expect_fault or args.backup_seed:
+            parser.error('--operator-volume is a separate normal-pad service session')
+        args.pipe = True
+    if args.idle_seconds is not None:
+        if args.idle_seconds <= 0 or args.seconds < args.idle_seconds + 120:
+            parser.error('--idle-seconds needs a positive interval plus at least120seconds startup allowance')
+        if args.pipe or args.backup_snapshot or args.expect_fault or args.backup_seed:
+            parser.error('--idle-seconds requires an idle controller and no debugger')
     if args.menu_coin and not args.menus:
         parser.error('--menu-coin requires --menus')
     if args.snapshot_audio_at is not None:
@@ -404,6 +421,11 @@ def main():
     config = user / 'Config'
     config.mkdir(parents=True)
     (config / 'Dolphin.ini').write_text('[Analytics]\nEnabled = False\nPermissionAsked = True\n')
+    if args.idle_seconds is not None:
+        # A missing pad INI installs live keyboard defaults. An explicitly
+        # nonexistent device keeps the emulated pad neutral even while the
+        # operator uses their keyboard or other tests send normal pad inputs.
+        (config / 'GCPadNew.ini').write_text('[GCPad1]\nDevice = Idle/0/Unmapped\n')
     pipe_fd = None
     if args.pipe:
         pipe = user / 'Pipes/port'
@@ -504,6 +526,7 @@ def main():
     result_state = None
     result_ready_at = None
     result_capture_at = None
+    result_capture_released = False
     result_screenshot = None
     screenshot_log_end = None
     post_capture_heap = False
@@ -514,6 +537,20 @@ def main():
     card_screens = {}
     card_capture = None
     card_session = None
+    ta_selection = None
+    if args.time_attack:
+        from backup_session import TimeAttackSelection
+        ta_selection = TimeAttackSelection()
+        (output / 'backup_session.py').write_bytes((ROOT / 'tools/backup_session.py').read_bytes())
+    if args.operator_volume:
+        from backup_session import OperatorVolumeSession
+        card_session = OperatorVolumeSession(args.operator_volume == 'change')
+        (output / 'backup_session.py').write_bytes((ROOT / 'tools/backup_session.py').read_bytes())
+    idle_observation = None
+    if args.idle_seconds is not None:
+        from backup_session import IdleBackupObservation
+        idle_observation = IdleBackupObservation(args.idle_seconds)
+        (output / 'backup_session.py').write_bytes((ROOT / 'tools/backup_session.py').read_bytes())
     if args.card_session or args.card_five_games or args.card_commit:
         (output / 'card_session.py').write_bytes((ROOT / 'tools/card_session.py').read_bytes())
     if args.card_session:
@@ -521,7 +558,7 @@ def main():
         card_session = CardRamSession()
     if args.card_commit:
         from card_session import CardCommitSession
-        card_session = CardCommitSession()
+        card_session = CardCommitSession(wait_backup=args.card_backup, capture_results=args.time_attack)
     if args.card_five_games:
         from card_session import CardFiveGames
         card_session = CardFiveGames()
@@ -576,6 +613,8 @@ def main():
                     states = re.findall(r'RUN: wait=(\d+) state=(\d+)', data[-65536:])
                     frame, state = map(int, states[-1]) if states else (0, 0)
                     now = time.monotonic()
+                    if idle_observation and idle_observation.update(data, now):
+                        break
                     if card_session and pipe_fd is not None:
                         for text in card_session.update(data, now, race_goal is not None, card_screens):
                             write(pipe_fd, (text + '\n').encode())
@@ -583,7 +622,17 @@ def main():
                                          'command': text, 'card_session_phase': card_session.phase})
                         if card_session.done and (not args.card_commit or post_capture_heap):
                             break
-                    if args.card:
+                    if ta_selection and pipe_fd is not None:
+                        commands = ta_selection.update(state, card_screens)
+                        for text in commands:
+                            write(pipe_fd, (text + '\n').encode())
+                            sent.append({'seconds': now - began, 'frame': frame, 'state': state,
+                                         'command': text, 'time_attack_phase': ta_selection.phase})
+                        if 'RELEASE R' in commands:
+                            menu_release = None
+                        if card_session and not ta_selection.done:
+                            card_session.capture = ta_selection.capture
+                    if args.card or args.operator_volume:
                         if card_capture:
                             label, requested, previous, pressed = card_capture
                             if pressed is None and now - requested >= (4 if label.startswith('card-check') else 1.5):
@@ -599,7 +648,7 @@ def main():
                                     if (len(png) >= 32 and png[:8] == b'\x89PNG\r\n\x1a\n' and
                                         png.endswith(b'IEND\xaeB`\x82') and
                                         struct.unpack('>I', png[16:20])[0] >= 320):
-                                        target = output / f'card-{label}.png'
+                                        target = output / f'{"card" if args.card else "operator"}-{label}.png'
                                         target.write_bytes(png)
                                         card_screens[label] = target.name
                                         card_capture = None
@@ -615,10 +664,11 @@ def main():
                             if label and label not in card_screens and card_capture is None:
                                 previous = set((user / 'ScreenShots').rglob('*.png'))
                                 card_capture = (label, now, previous, None)
-                        if (card_session and card_session.capture and
-                            card_session.capture not in card_screens and card_capture is None):
+                        requested_capture = ta_selection.capture if ta_selection and ta_selection.capture else card_session.capture if card_session else None
+                        if (requested_capture and
+                            requested_capture not in card_screens and card_capture is None):
                             previous = set((user / 'ScreenShots').rglob('*.png'))
-                            card_capture = (card_session.capture, now, previous, None)
+                            card_capture = (requested_capture, now, previous, None)
                     if not origin_ready and pipe_fd is not None:
                         if not origin_started:
                             commands = [f'SET R {origin / 255:.6f}', f'SET L {origin / 255:.6f}',
@@ -647,7 +697,8 @@ def main():
                                 menu_release = (now + 0.25, coin)
                                 menu_next = now + 1
                         if (menu_started and menu_release is None and now >= menu_next and
-                            state in {2,4,9,11,13,15,19,21,27,37} and
+                            state in {2,4,9,11,13,15,19,21,23,25,27,37,38} and
+                            (not ta_selection or ta_selection.allow_confirm) and
                             (not last_drive_wait or (card_session and card_session.allow_menus)) and
                             card_capture is None):
                             write(pipe_fd, b'PRESS R\n')
@@ -698,7 +749,9 @@ def main():
                             write(pipe_fd, b'PRESS D_UP\n')
                             result_capture_at = now
                         if result_capture_at is not None and now - result_capture_at >= 0.25:
-                            write(pipe_fd, b'RELEASE D_UP\n')
+                            if not result_capture_released:
+                                write(pipe_fd, b'RELEASE D_UP\n')
+                                result_capture_released = True
                             captures = list((user / 'ScreenShots').rglob('*.png'))
                             captures = [p for p in captures if p.stat().st_mtime >= time.time() - (now - result_capture_at) - 0.1]
                             if captures and result_screenshot is None:
@@ -846,6 +899,18 @@ def main():
         checks['captured attract audio contains nonzero DSP PCM'] = audio_result is True
     if args.backup_snapshot:
         checks['exported operator backup after full startup'] = backup_result
+    if idle_observation:
+        idle_result = idle_observation.result()
+        checks['bounded attract interval, at most3 backup flushes and native write count'] = idle_result['passed']
+        (output / 'idle-backup.json').write_text(json.dumps(idle_result, indent=2) + '\n')
+    if args.operator_volume:
+        volume_result = card_session.result()
+        checks['operator volume session and bounded warm flush'] = volume_result['passed']
+        (output / 'volume-session.json').write_text(json.dumps(volume_result, indent=2) + '\n')
+        (output / 'operator-screens.json').write_text(json.dumps(card_screens, indent=2) + '\n')
+    if ta_selection:
+        checks['time attack selected through native class screen'] = ta_selection.done and 'time-attack-mode' in card_screens
+        checks['native time attack prerace scene reached'] = bool(re.search(r'RUN: wait=\d+ state=38 ', data))
     if args.card:
         checks['card name entry reached' if args.card == 'create' else 'saved card check reached'] = (
             'name-entry' in card_screens if args.card == 'create' else 'card-check' in card_screens)

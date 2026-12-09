@@ -5,7 +5,9 @@
 #include "mc_store.h"
 extern void shim_report_impl(const char *, ...);
 enum { IDLE, PROBE, STATUS, SCAN, FILE_ID, META_A, META_B, PREPARE,
-       CREATE_NEXT, LOAD_BAT, WRITE_BAT, LOAD_DIR, WRITE_DIR, COMMIT, CLEAR };
+       CREATE_NEXT, LOAD_BAT, WRITE_BAT, LOAD_DIR, WRITE_DIR, COMMIT, CLEAR,
+       BACKUP_NEXT, BACKUP_META };
+enum { JOB_CREATE, JOB_CARD, JOB_BACKUP };
 static void bytes(void *to, const void *from, unsigned n) {
     uint8_t *d = to; const uint8_t *s = from; while (n--) *d++ = *s++;
 }
@@ -22,12 +24,29 @@ void mc_store_bind(McStore *s, const McStoreOps *ops, void *ctx, uint8_t *work,
     if (usable) bytes(s->owner_card, s->fs.card_id, 32);
     if (loaded) bytes(s->owner_file, s->fs.identity, 16);
     s->need_create = usable && !loaded;
+    s->reader_idle = 1;
+}
+void mc_store_bind_backup(McStore *s, uint8_t *backup, uint8_t *snapshot) {
+    s->backup = backup; s->snapshot = snapshot;
+    s->backup_last_crc = mc_crc(backup, MC_BACKUP_BYTES);
+    s->backup_good_index = s->bound_file ? s->fs.meta.backup_index : 0;
+}
+void mc_store_backup_changed(McStore *s, unsigned address, unsigned length) {
+    if (!s->initialized || !s->backup || !length) return;
+    ++s->backup_writes;
+    if (address >= MC_BACKUP_BYTES) return;
+    ++s->backup_generation;
+    s->backup_last_retrace = s->ops->retrace(s->context);
+}
+unsigned mc_store_backup_pending(const McStore *s) {
+    return s->backup && s->backup_generation != s->backup_durable;
 }
 void mc_store_changed(McStore *s) {
     if (!s->initialized) return;
     ++s->generation; s->requested_frame = s->frame;
     s->requested_retrace = s->ops->retrace(s->context);
     s->urgent = 1; s->retry_frame = s->frame;
+    s->backup_force = 1; /* Result-screen exception to the regular wear limit. */
 }
 unsigned mc_store_pending(const McStore *s) {
     return s->initialized && s->available && s->generation != s->durable;
@@ -36,6 +55,7 @@ static void fail(McStore *s, const char *why) {
     shim_report_impl("MC: %s\n", why);
     s->phase = IDLE; s->write_active = 0; s->available = 0;
     s->urgent = 0; s->retry_frame = s->frame + 600;
+    s->job_kind = JOB_CREATE;
 }
 static int read_part(McStore *s, unsigned block, unsigned length) {
     if (block >= s->blocks) { fail(s, "read bounds"); return -1; }
@@ -108,6 +128,27 @@ static void create_begin(McStore *s) {
     s->fs.meta.backup_crc[0] = s->fs.meta.backup_crc[1] = ~crc;
     s->create_index = 0; create_prepare(s);
 }
+static int backup_ready(McStore *s) {
+    if (!mc_store_backup_pending(s) || !s->bound_file) return 0;
+    if (s->backup_force < 2 && (!s->reader_idle ||
+        (uint32_t)(s->ops->retrace(s->context) - s->backup_last_retrace) < 120)) return 0;
+    if (!s->backup_force && s->backup_flushes &&
+        s->ops->time(s->context) - s->backup_last_flush < 24300000000ull) return 0;
+    int enabled = s->ops->enter(s->context);
+    bytes(s->snapshot, s->backup, MC_BACKUP_BYTES);
+    s->backup_job_generation = s->backup_generation;
+    s->ops->leave(s->context, enabled);
+    s->backup_job_crc = mc_crc(s->snapshot, MC_BACKUP_BYTES);
+    if (s->backup_job_crc == s->backup_last_crc) {
+        s->backup_durable = s->backup_job_generation; s->backup_force = 0;
+        return 0;
+    }
+    return 1;
+}
+static void backup_sector(McStore *s) {
+    bytes(s->work, s->snapshot + s->backup_sector * MC_SECTOR, MC_SECTOR);
+    if (write_start(s, s->fs.chain[3 + s->backup_target * 4 + s->backup_sector])) s->phase = BACKUP_NEXT;
+}
 void mc_store_retrace_tick(McStore *s, uint32_t frame, unsigned allowed, unsigned attract) {
     if (!s->initialized || !allowed) return;
     uint32_t retrace = s->ops->retrace(s->context);
@@ -119,12 +160,28 @@ void mc_store_tick(McStore *s, uint32_t frame, unsigned allowed, unsigned attrac
     if (!s->initialized) return;
     s->frame = frame;
     if (!allowed) return;
+    /* An unpublished inactive backup can be abandoned between commands.
+     * Finish an outstanding erase/program status first. Never abandon a
+     * completed metadata publication before accounting for its durability. */
+    if (s->job_kind == JOB_BACKUP && s->urgent && s->generation != s->durable &&
+        !(s->phase == COMMIT && !s->write_active) &&
+        (!s->write_active || s->write_phase == 0 || s->write_phase == 2)) {
+        s->write_active = 0; s->phase = IDLE; s->offset = 0; s->job_kind = JOB_CREATE;
+        shim_report_impl("MC: preempt backup\n");
+    }
     if (s->write_active) { write_tick(s); return; }
     int rc;
     switch (s->phase) {
     case IDLE:
-        if (!s->need_create && s->generation == s->durable) return;
-        if ((int32_t)(frame - s->retry_frame) < 0 || (!s->urgent && !s->need_create && !attract)) return;
+        if ((int32_t)(frame - s->retry_frame) < 0) return;
+        s->job_kind = JOB_CREATE;
+        if (!s->need_create) {
+            if (s->generation != s->durable) {
+                if (!s->urgent && !attract) return;
+                s->job_kind = JOB_CARD;
+            } else if (backup_ready(s)) s->job_kind = JOB_BACKUP;
+            else return;
+        }
         s->phase = PROBE; s->offset = 0;
         if (!s->bound_card) s->slot = 0;
         /* No command has run in this tick. */
@@ -181,6 +238,10 @@ void mc_store_tick(McStore *s, uint32_t frame, unsigned allowed, unsigned attrac
     }
     /* fall through */
     case PREPARE: {
+        if (s->job_kind == JOB_BACKUP) {
+            s->backup_target = s->backup_good_index ^ 1;
+            s->backup_sector = 0; backup_sector(s); return;
+        }
         ++s->fs.meta.sequence;
         int enabled = s->ops->enter(s->context);
         bytes(s->fs.meta.tracks, s->card->tracks, 207);
@@ -195,9 +256,36 @@ void mc_store_tick(McStore *s, uint32_t frame, unsigned allowed, unsigned attrac
         return;
     }
     case COMMIT:
-        s->durable = s->job_generation; s->available = 1; s->phase = IDLE; s->urgent = 0;
-        shim_report_impl("MC: commit ok seq=%u waits=%u frames=%u\n", s->fs.meta.sequence, frame - s->requested_frame,
-                         s->ops->retrace(s->context) - s->requested_retrace);
+        s->available = 1; s->phase = IDLE;
+        if (s->job_kind == JOB_BACKUP) {
+            s->backup_durable = s->backup_job_generation; s->backup_last_crc = s->backup_job_crc;
+            s->backup_good_index = s->backup_target; s->backup_last_flush = s->ops->time(s->context);
+            ++s->backup_flushes;
+            /* A card save may arrive while the final backup page is already
+             * publishing. Preserve its result-screen wear-limit exception. */
+            s->backup_force = s->backup_force > 1 && mc_store_backup_pending(s) ? 2 :
+                              s->generation != s->durable;
+            shim_report_impl("MC: backup ok seq=%u crc=%08x writes=%u flushes=%u\n", s->fs.meta.sequence,
+                             s->backup_last_crc, s->backup_writes, s->backup_flushes);
+        } else {
+            s->durable = s->job_generation; s->urgent = s->generation != s->durable;
+            shim_report_impl("MC: commit ok seq=%u waits=%u frames=%u\n", s->fs.meta.sequence, frame - s->requested_frame,
+                             s->ops->retrace(s->context) - s->requested_retrace);
+        }
+        s->job_kind = JOB_CREATE;
+        return;
+    case BACKUP_NEXT:
+        if (++s->backup_sector < 4) { backup_sector(s); return; }
+        s->phase = BACKUP_META;
+        /* CPU work only; metadata publication starts on the next tick. */
+        return;
+    case BACKUP_META:
+        ++s->fs.meta.sequence;
+        s->fs.meta.backup_index = s->backup_target;
+        s->fs.meta.backup_crc[s->backup_target] = s->backup_job_crc;
+        s->fs.meta.flags |= MC_BACKUP_VALID(s->backup_target);
+        mc_meta_encode(s->work, &s->fs.meta);
+        if (write_start(s, s->fs.chain[1 + (s->fs.meta_index ^ 1)])) s->phase = COMMIT;
         return;
     case CREATE_NEXT:
         if (++s->create_index < MC_FILE_BLOCKS) { create_prepare(s); return; }

@@ -30,6 +30,12 @@ typedef struct {
     unsigned scheduled;
     uint32_t scheduled_retrace;
     uint64_t operation_started;
+    uint8_t *backup, *snapshot;
+    volatile uint32_t backup_generation, backup_writes;
+    uint32_t backup_durable, backup_last_retrace, backup_job_generation;
+    uint32_t backup_last_crc, backup_job_crc, backup_flushes;
+    uint64_t backup_last_flush;
+    unsigned reader_idle, backup_force, job_kind, backup_sector, backup_target, backup_good_index;
 } McStore;
 void mc_store_bind(McStore *, const McStoreOps *, void *, uint8_t *, ShimVirtualCard *,
                    const uint8_t[6], unsigned, unsigned, unsigned);
@@ -37,4 +43,7 @@ void mc_store_changed(McStore *);
 unsigned mc_store_pending(const McStore *);
 void mc_store_tick(McStore *, uint32_t, unsigned, unsigned);
 void mc_store_retrace_tick(McStore *, uint32_t, unsigned, unsigned);
+void mc_store_bind_backup(McStore *, uint8_t *, uint8_t *);
+void mc_store_backup_changed(McStore *, unsigned, unsigned);
+unsigned mc_store_backup_pending(const McStore *);
 #endif

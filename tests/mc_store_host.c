@@ -64,11 +64,11 @@ int main(int argc, char **argv) {
     if (!raw || fread(raw, 1, (size_t)length, file) != (size_t)length) return 2;
     fclose(file); blocks = (unsigned)length / MC_SECTOR;
     unsigned mode = (unsigned)strtoul(argv[3], 0, 0);
-    if (mode == 55) retrace_factor = 2; /*30Hz game,60Hz display. */
+    if (mode == 55 || mode == 107) retrace_factor = 2; /*30Hz game,60Hz display. */
     if (argc > 4) cutoff = (unsigned)strtoul(argv[4], 0, 0);
     if (argc > 5) inject = (unsigned)strtoul(argv[5], 0, 0);
     static McStore store;
-    static uint8_t work[MC_SECTOR], backup[MC_BACKUP_BYTES];
+    static uint8_t work[MC_SECTOR], backup[MC_BACKUP_BYTES], snapshot[MC_BACKUP_BYTES];
     static ShimVirtualCard card;
     static const uint8_t id[6] = {'G','G','P','E','0','2'};
     static const McStoreOps ops = {probe,status,read512,erase,program,clear,now,retrace,enter,leave};
@@ -79,13 +79,28 @@ int main(int argc, char **argv) {
         memcpy(card.tracks, store.fs.meta.tracks, 207);
         card.present = !!(store.fs.meta.flags & 1); card.valid_tracks = (store.fs.meta.flags >> 8) & 7;
     }
+    uint32_t loaded_crc = mc_crc(backup, MC_BACKUP_BYTES);
+    unsigned loaded_fallback = store.fs.backup_fallback;
     mc_store_bind(&store, &ops, 0, work, &card, id, loaded >= 0, loaded == 1, 0);
+    if (mode >= 100) {
+        mc_store_bind_backup(&store, backup, snapshot);
+        if (mode != 110) {
+            for (unsigned i = 0; i < MC_BACKUP_BYTES; ++i) backup[i] = (uint8_t)(i * 17 + 5);
+            if (mode == 116) backup[13] ^= 2;
+            if (mode == 101) {
+                /* Notify an identical write to the actual loaded backup. */
+                if (loaded == MC_FS_FILE) mcfs_load(&store.fs, &io, work, backup);
+            }
+            mc_store_backup_changed(&store, 0, MC_BACKUP_BYTES);
+        }
+        if (mode == 105) store.reader_idle = 0;
+    }
     if (mode == 77) { raw[0] ^= 1; mc_set_checksum(raw, 0, 0x1fc, 0x1fc); }
     if (mode == 78 && loaded == 1) {
         uint8_t *h = raw + store.fs.chain[0] * MC_SECTOR;
         h[72] ^= 1; mc_put32(h + MC_SECTOR - 4, mc_crc(h, MC_SECTOR - 4));
     }
-    if (mode) {
+    if (mode && mode < 100) {
         if (!card.present) {
             memset(card.tracks, 0, 207); memcpy(card.tracks[0], "MKA", 3);
             card.tracks[0][4] = 0x56; card.tracks[0][5] = 0x40;
@@ -97,21 +112,36 @@ int main(int argc, char **argv) {
         card.present = card.valid_tracks = 1;
         mc_store_changed(&store);
     }
-    unsigned start = frame;
+    unsigned start = frame, second = 0, card_delay = 0;
     for (frame = 1; frame < 10000; ++frame) {
         calls = 0;
-        unsigned allowed = !(mode == 99 && frame >= 104 && frame < 204);
+        if (mode == 104 && frame % 60 == 0) mc_store_backup_changed(&store, 0, 1);
+        if (mode == 105 && frame == 300) store.reader_idle = 1;
+        if ((mode == 102 || mode == 103 || mode == 106 || mode == 115) && store.backup_flushes == 1 && !second) {
+            second = 1; backup[13] ^= 1; mc_store_backup_changed(&store, 13, 1);
+            if (mode == 103) { store.backup_force = 2; store.reader_idle = 0; }
+            if (mode == 106) clock_base += 24300000000ull;
+        }
+        if (((mode == 107 && programs == 1) || (mode == 115 && programs == 259)) && !store.generation) {
+            card.tracks[0][12] ^= 1; card.tracks[0][3] = 0;
+            unsigned sum = 0; for (unsigned i = 0; i < 69; ++i) sum += card.tracks[0][i];
+            card.tracks[0][3] = sum; mc_store_changed(&store);
+        }
+        unsigned allowed = !(mode == 99 && frame >= 104 && frame < 204) &&
+                           !(mode == 111 && frame >= 300 && frame < 400);
         mc_store_retrace_tick(&store, frame, allowed, 1);
         mc_store_retrace_tick(&store, frame, allowed, 1);
         if (!allowed && calls) exit(6);
+        if (mode == 107 && store.durable && !card_delay) card_delay = frame * retrace_factor - store.requested_retrace;
         if ((cutoff && total >= cutoff) || failed) break;
-        if (store.bound_file && !store.need_create && store.generation == store.durable && !store.phase) break;
+        if (store.bound_file && !store.need_create && store.generation == store.durable && !store.phase &&
+            !mc_store_backup_pending(&store) && !((mode == 102 || mode == 103 || mode == 106) && !second)) break;
         if (!store.available && !store.phase && frame > 2) break;
     }
     file = fopen(argv[2], "wb");
     if (!file || fwrite(raw, 1, (size_t)length, file) != (size_t)length) return 2;
     fclose(file); free(raw);
-    printf("{\"frames\":%u,\"retraces\":%u,\"commands\":%u,\"max_commands_per_frame\":%u,\"erases\":%u,\"programs\":%u,\"generation\":%u,\"durable\":%u,\"sequence\":%u,\"available\":%u,\"failed\":%u}\n",
-           frame-start,(frame-start)*retrace_factor,total,max_calls,erases,programs,store.generation,store.durable,store.fs.meta.sequence,store.available,failed);
+    printf("{\"frames\":%u,\"retraces\":%u,\"commands\":%u,\"max_commands_per_frame\":%u,\"erases\":%u,\"programs\":%u,\"generation\":%u,\"durable\":%u,\"sequence\":%u,\"available\":%u,\"failed\":%u,\"backup_flushes\":%u,\"backup_generation\":%u,\"backup_durable\":%u,\"loaded_backup_crc\":%u,\"loaded_backup_fallback\":%u,\"card_delay\":%u}\n",
+           frame-start,(frame-start)*retrace_factor,total,max_calls,erases,programs,store.generation,store.durable,store.fs.meta.sequence,store.available,failed,store.backup_flushes,store.backup_generation,store.backup_durable,loaded_crc,loaded_fallback,card_delay);
     return 0;
 }

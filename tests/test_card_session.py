@@ -87,6 +87,17 @@ class FiveGamesTests(unittest.TestCase):
 
 
 class CommitSessionTests(unittest.TestCase):
+    def test_backup_gate_requires_a_commit_after_the_player_save(self):
+        from card_session import CardCommitSession
+        session = CardCommitSession(wait_backup=True)
+        data = ('MC: backup ok seq=2 crc=12345678 writes=5 flushes=1\n'
+                'CARD: write 69 crc=87654321 track=0\n'
+                'MC: commit ok seq=3 waits=109 frames=186\n')
+        session.update(data, 0, True, {})
+        self.assertFalse(session.done)
+        session.update(data + 'MC: backup ok seq=4 crc=12345678 writes=6 flushes=2\n', 1, True, {})
+        self.assertTrue(session.done)
+        self.assertTrue(session.result()['passed'])
     def test_requires_a_durable_commit_within240frames(self):
         from card_session import CardCommitSession
         data = 'RUN: wait=900 state=45 cup=7 round=0 start=1 end=1\nCARD: write 69 crc=12345678 track=0\n'

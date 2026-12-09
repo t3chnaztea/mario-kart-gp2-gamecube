@@ -11,6 +11,10 @@
 static uint8_t saved_region[256] __attribute__((section(".persist")));
 static unsigned test_mode __attribute__((section(".persist")));
 static uint8_t bounce[0x8000] __attribute__((aligned(32)));
+#ifdef GP2_MEMCARD
+/* Only reboot_load uses bounce otherwise, after the bounded flush/cancel. */
+uint8_t *shim_reboot_snapshot(void) { return bounce; }
+#endif
 static uint32_t header[64] __attribute__((aligned(32)));
 extern uint8_t __shim_clear_begin[], __shim_clear_end[];
 extern uint8_t __shim_persist_begin[], __shim_persist_end[];

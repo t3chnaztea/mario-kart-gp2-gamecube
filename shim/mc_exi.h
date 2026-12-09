@@ -10,4 +10,7 @@ void shim_mc_tick(uint32_t, unsigned, unsigned);
 void shim_mc_card_changed(void);
 unsigned shim_mc_card_pending(void);
 void shim_mc_before_reboot(void);
+void shim_mc_backup_changed(unsigned, unsigned);
+void shim_mc_backup_stats(void);
+uint8_t *shim_reboot_snapshot(void);
 #endif

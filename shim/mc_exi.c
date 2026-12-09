@@ -151,22 +151,37 @@ static void native_leave(void *context, int enabled) { (void)context; SDK_RESTOR
 static const McStoreOps operations = {native_probe,native_status,native_read,native_erase,
     native_program,native_clear,native_time,native_retrace,native_enter,native_leave};
 void shim_mc_tick(uint32_t frame, unsigned allowed, unsigned attract) {
-    if (frame < store.frame) { store.retry_frame = frame; store.urgent = store.generation != store.durable; }
+    if (frame < store.frame) {
+        store.retry_frame = frame; store.urgent = store.generation != store.durable;
+        store.backup_last_retrace = native_retrace(0); store.scheduled = 0;
+    }
+    store.reader_idle = shim_card_idle();
     mc_store_retrace_tick(&store, frame, allowed, attract);
 }
 void shim_mc_card_changed(void) { mc_store_changed(&store); }
 unsigned shim_mc_card_pending(void) { return mc_store_pending(&store); }
+void shim_mc_backup_changed(unsigned address, unsigned length) { mc_store_backup_changed(&store, address, length); }
+void shim_mc_backup_stats(void) {
+    uint64_t now = native_time(0);
+    shim_report_impl("BACKUP: writes=%u flushes=%u dirty=%u time_hi=%08x time_lo=%08x retrace=%u\n",
+                     store.backup_writes, store.backup_flushes, store.backup_generation != store.backup_durable,
+                     (uint32_t)(now >> 32), (uint32_t)now, native_retrace(0));
+}
 void shim_mc_before_reboot(void) {
     if (!store.initialized || (!store.phase && !store.available)) return;
+    store.reader_idle = 1; store.backup_force = 2; store.retry_frame = store.frame;
     uint64_t start = native_time(0);
-    while (store.phase || store.need_create || store.generation != store.durable) {
+    while (store.phase || store.need_create || store.generation != store.durable || mc_store_backup_pending(&store)) {
         mc_store_tick(&store, store.frame, 1, 1);
         if ((!store.phase && !store.available) || native_time(0) - start > 405000000u) break;
     }
     if (store.phase || store.write_active) {
         shim_report_impl("MC: reboot flush timeout\n");
         store.phase = store.write_active = 0; store.available = 0; store.retry_frame = 0;
+        store.job_kind = store.offset = 0;
     }
+    /* The exception ends at this restart, including a clean no-op drain. */
+    store.backup_force = 0;
 }
 void shim_mc_boot(uint8_t *backup) {
     uint32_t start = ticks();
@@ -187,14 +202,20 @@ void shim_mc_boot(uint8_t *backup) {
             if (filesystem.meta_fallback) shim_report_impl("MC: meta fallback\n");
             if (filesystem.backup_fallback) shim_report_impl("MC: backup fallback\n");
             mc_store_bind(&store, &operations, &device, sector, &shim_virtual_card, (const uint8_t *)0x80000000, 1, 1, channel);
+            mc_store_bind_backup(&store, backup, shim_reboot_snapshot());
             shim_report_impl("MC: boot ticks=%u\n", (uint32_t)(ticks() - start)); return;
         }
         shim_report_impl("MC: read-only mount result=%d slot=%s\n", result, channel ? "B" : "A");
         /* Failed CRC reads must never leave a partial operator record in RAM. */
         for (unsigned i = 0; i < MC_BACKUP_BYTES; ++i) backup[i] = 0xff;
-        if (result == MC_FS_EMPTY) { usable = 1; break; } /* Prefer usable A for creation. */
+        if (result == MC_FS_EMPTY) {
+            if (filesystem.free_blocks >= MC_FILE_BLOCKS && filesystem.free_entry < 127) { usable = 1; break; }
+            /* A full card without our file cannot save. Try usable B at boot. */
+            shim_report_impl("MC: no space slot=%s\n", channel ? "B" : "A");
+        }
     }
     mc_store_bind(&store, &operations, &device, sector, &shim_virtual_card, (const uint8_t *)0x80000000, usable, 0, device.channel);
+    mc_store_bind_backup(&store, backup, shim_reboot_snapshot());
     shim_report_impl("MC: none\n");
     shim_report_impl("MC: boot ticks=%u\n", (uint32_t)(ticks() - start));
 }

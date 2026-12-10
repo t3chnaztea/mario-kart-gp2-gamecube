@@ -53,48 +53,6 @@ def reply_payload(raw):
     return None if checksum else raw[6:-2]
 
 
-def capture_window(process_id, target):
-    """Capture the render window without asking Dolphin to pause its CPU."""
-    script = r'''import CoreGraphics
-import Foundation
-let rows = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String:Any]] ?? []
-let pid = Int(CommandLine.arguments[1])!
-let matches = rows.filter { ($0[kCGWindowOwnerPID as String] as? Int) == pid }
-let games = matches.filter { row in
-    let name = row[kCGWindowName as String] as? String ?? ""
-    return name.contains("GNLE82") || name.contains("Mario Kart")
-}
-func width(_ row: [String:Any]) -> Double {
-    let bounds = row[kCGWindowBounds as String] as? [String:Any] ?? [:]
-    return bounds["Width"] as? Double ?? 0
-}
-// Stage Manager can expose a small on-screen thumbnail beside the actual
-// off-screen render window. Capture the full window without activating it.
-if let row = games.max(by: { width($0) < width($1) }),
-   let id = row[kCGWindowNumber as String] {
-    let data = try JSONSerialization.data(withJSONObject: ["id":id, "width":width(row)])
-    print(String(data:data,encoding:.utf8)!)
-}
-'''
-    result = subprocess.run(['swift', '-e', script, str(process_id)],
-                            check=True, capture_output=True, text=True, timeout=10)
-    try:
-        selection = json.loads(result.stdout)
-    except ValueError as exc:
-        raise RuntimeError('macOS did not expose the Dolphin render window') from exc
-    window = str(selection['id'])
-    if not window.isdigit() or selection['width'] < 320:
-        raise RuntimeError('macOS did not expose the Dolphin render window')
-    target.with_suffix('.window.json').write_text(json.dumps(selection) + '\n')
-    subprocess.run(['/usr/sbin/screencapture', '-x', '-l', window, str(target)],
-                   check=True, capture_output=True, timeout=10)
-    if not target.is_file() or target.stat().st_size < 100:
-        raise RuntimeError('macOS render-window capture failed')
-    with target.open('rb') as stream:
-        header = stream.read(24)
-    if header[:8] != b'\x89PNG\r\n\x1a\n' or struct.unpack('>I', header[16:20])[0] < 320:
-        raise RuntimeError('macOS captured a thumbnail instead of the render window')
-
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -137,7 +95,8 @@ def main():
                      'Main Stick/Left': 'Axis MAIN X -', 'Main Stick/Right': 'Axis MAIN X +',
                      'Main Stick/Up': 'Axis MAIN Y +', 'Main Stick/Down': 'Axis MAIN Y -'})
     (config / 'GCPadNew.ini').write_text('[GCPad1]\nDevice = Pipe/0/port\n' + ''.join(f'{k} = `{v}`\n' for k,v in mappings.items()))
-    (config / 'Hotkeys.ini').write_text('[Hotkeys]\nDevice = Pipe/0/port\n')
+    (config / 'Hotkeys.ini').write_text(
+        '[Hotkeys]\nDevice = Pipe/0/port\nGeneral/Take Screenshot = `Button D_UP`\n')
     pipe = user / 'Pipes/port'
     pipe.parent.mkdir()
     os.mkfifo(pipe)
@@ -165,6 +124,8 @@ def main():
     browser_action = 0
     browser_confirmed = False
     captured_pages = set()
+    pending_capture = None
+    seen_captures = set()
     runner_sha256 = digest(Path(__file__))
     states, packets, inputs, driving, banners = [], [], [], [], []
     error = None
@@ -297,7 +258,7 @@ def main():
                                     send('PRESS R'); last_key=frame; browser_confirmed=True
                             else:
                                 send('RELEASE R\nSET R 0\nSET MAIN 0.5 0.5')
-                                if frame-browser_action >= 90:
+                                if frame-browser_action >= 90 and pending_capture is None:
                                     send('PRESS B'); browser_action=frame
                         elif state not in (44,45) or goal:
                             # CardRead starts on "play without" (right); CoinWait
@@ -315,13 +276,47 @@ def main():
                             for text in observation['commands']: send(text)
                             driving.append(observation)
                             last_drive = frame
+                        # Dolphin writes the rendered frame itself. This avoids
+                        # macOS Stage Manager thumbnails and window activation.
+                        # D_UP is a hotkey only, never a game-pad input.
+                        if pending_capture is not None:
+                            request = pending_capture
+                            if frame-request['frame'] >= 4:
+                                send('RELEASE D_UP')
+                            for source in sorted((user / 'ScreenShots').rglob('*.png')):
+                                if source in seen_captures:
+                                    continue
+                                data = source.read_bytes()
+                                if (len(data) < 100 or data[:8] != b'\x89PNG\r\n\x1a\n' or
+                                        b'IEND' not in data[-12:]):
+                                    continue
+                                if struct.unpack('>I', data[16:20])[0] < 320:
+                                    raise RuntimeError('Dolphin screenshot is smaller than a render frame')
+                                seen_captures.add(source)
+                                request['target'].write_bytes(data)
+                                event({'event':'screenshot_saved',
+                                       'path':str(request['target'].relative_to(output)),
+                                       'source':str(source.relative_to(output)),
+                                       'request_frame':request['frame'],
+                                       'state':request['state'], 'card_stage':request['stage'],
+                                       'card_page':request['page']})
+                                if (current == (request['state'],request['stage'],request['page']) and
+                                        0 <= page < 8 and request['frame']-stage_since >= 30):
+                                    captured_pages.add(page)
+                                send('RELEASE D_UP')
+                                pending_capture = None
+                                break
+                            if pending_capture is not None and time.monotonic()-request['time'] > 10:
+                                raise RuntimeError('Dolphin did not finish its screenshot within 10 seconds')
                         capture_interval = 30 if state == 9 and stage == 3 else 120 if state in (9,45) else 600
-                        if frame-last_capture >= capture_interval:
+                        if pending_capture is None and frame-last_capture >= capture_interval:
                             target = output / 'screens' / f'{frame:06d}-s{state}-card{stage}-page{page}.png'
-                            capture_window(process.pid,target)
-                            event({'event':'screenshot_saved','path':str(target.relative_to(output)),'state':state,'card_stage':stage,'card_page':page})
-                            if 0 <= page < 8 and frame-stage_since >= 30:
-                                captured_pages.add(page)
+                            pending_capture = {'frame':frame, 'time':time.monotonic(),
+                                               'target':target, 'state':state, 'stage':stage, 'page':page}
+                            send('PRESS D_UP')
+                            # Let the GUI hotkey scheduler observe the press while
+                            # the debugger is stopped, then render on continuation.
+                            time.sleep(.1)
                             last_capture = frame
                         if args.dispenser_empty and empty_at is not None and frame-empty_at >= 240:
                             break
@@ -338,6 +333,11 @@ def main():
                 remote.send('c')
             if args.dispenser_empty and empty_at is None:
                 raise RuntimeError('diagnostic reader did not report dispenser empty')
+            if args.stop_after_load:
+                if captured_pages != set(range(8)) or not browser_confirmed or state == 9:
+                    raise RuntimeError('load capture ended before all eight card pages and confirmation')
+                if loaded_track != args.card.read_bytes()[:69]:
+                    raise RuntimeError('load capture ended without the matching card track')
         except (OSError, RuntimeError, EOFError, KeyboardInterrupt, subprocess.SubprocessError) as exc:
             error = str(exc) or type(exc).__name__
         finally:

@@ -88,6 +88,9 @@ disabled reaches a race. [Full hardware test sheet](docs/hardware-test.md).
 If you test it, include the console model, ODE, Swiss version, video connection
 and image SHA-256. If the fault panel appears, photograph the whole screen.
 
+Playtesting on real hardware is the most valuable thing you can do for this port.
+A phone photo of the screen helps a lot. [How to send a playtest](CONTRIBUTING.md).
+
 ## Controls
 
 | GameCube | Action |

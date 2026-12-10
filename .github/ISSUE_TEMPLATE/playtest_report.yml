@@ -1,0 +1,90 @@
+name: Playtest report
+description: You played a build on a real GameCube. Good results count as much as bad ones.
+title: "[Playtest] <version> on <console>: <works / problems>"
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Playtesting on real hardware is the most valuable thing you can do for this port. Thank you.
+        **Don't attach or link disc images, the original executable, IPL or BIOS files, or memory card saves.** Photos and videos of the screen are fine.
+
+  - type: input
+    id: version
+    attributes:
+      label: Build version and image SHA-256
+      placeholder: "v1.0.0, 9a3b6fdf..."
+    validations:
+      required: true
+
+  - type: input
+    id: options
+    attributes:
+      label: Patcher options
+      placeholder: "none, or --memcard --layout doubledash"
+
+  - type: input
+    id: console
+    attributes:
+      label: Console model and region
+      placeholder: "DOL-001, USA"
+    validations:
+      required: true
+
+  - type: input
+    id: loader
+    attributes:
+      label: ODE or SD adapter, its firmware, and Swiss version (or burned disc)
+      placeholder: "CubeODE V1.2, Swiss r2092"
+    validations:
+      required: true
+
+  - type: input
+    id: emulator
+    attributes:
+      label: Emulator and version, if you tried one too
+      placeholder: "Dolphin 2609b"
+
+  - type: input
+    id: setup
+    attributes:
+      label: Controller and video connection
+      placeholder: "Wired pad in port 1, component into a CRT"
+
+  - type: textarea
+    id: tested
+    attributes:
+      label: What you played
+      description: Modes, cups, characters, karts, memory card saves.
+    validations:
+      required: true
+
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: Write "everything worked" if it did. Otherwise, what you saw and heard.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to get there
+      placeholder: |
+        1. Normal boot from Swiss (A alone).
+        2. Pick a mode, character, kart and cup with R.
+        3. ...
+
+  - type: textarea
+    id: media
+    attributes:
+      label: Screenshots, photos or video
+      description: A phone photo of the screen helps a lot. For the fault panel, get the whole screen. Drag it in here.
+
+  - type: checkboxes
+    id: no_game_data
+    attributes:
+      label: Confirmation
+      options:
+        - label: I didn't attach or link disc images, BIOS files or game data.
+          required: true

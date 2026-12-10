@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0-only
+import {variantKey} from './engine.mjs?v=6';
 const $=id=>document.getElementById(id);
 let file=null,worker=null,urls=[];
 function clearResults() {
   for(const url of urls) URL.revokeObjectURL(url);
   urls=[]; $('result').hidden=true;
   $('download').removeAttribute('href'); $('receipt').removeAttribute('href');
+  $('progress').value=0; $('progress').hidden=true; status('');
 }
 function status(text,error=false) { $('status').textContent=text; $('status').hidden=!text; $('status').classList.toggle('error',error); }
 function selectFile(next) {
@@ -25,7 +27,7 @@ function downloadURL(blob) { const url=URL.createObjectURL(blob); urls.push(url)
 $('image').addEventListener('change',()=>selectFile($('image').files[0]));
 $('dropzone').addEventListener('click',()=>{if(!worker)$('image').click();});
 for(const event of ['dragenter','dragover']) $('dropzone').addEventListener(event,e=>{e.preventDefault();if(!worker)$('dropzone').classList.add('dragging');});
-for(const id of ['opt-doubledash','opt-prompts']) $(id).addEventListener('change',clearResults);
+for(const id of ['opt-doubledash','opt-prompts','opt-memcard']) $(id).addEventListener('change',clearResults);
 for(const event of ['dragleave','drop']) $('dropzone').addEventListener(event,e=>{e.preventDefault();$('dropzone').classList.remove('dragging');});
 $('dropzone').addEventListener('drop',e=>{
   if(worker) return;
@@ -36,11 +38,11 @@ $('cancel').addEventListener('click',()=>{stop();clearResults();$('progress').va
 $('patch-form').addEventListener('submit',async e=>{
   e.preventDefault(); if(!file || worker) return;
   clearResults(); $('run').disabled=true; $('image').disabled=true; $('dropzone').disabled=true; $('cancel').hidden=false;
-  const options={layout:$('opt-doubledash').checked?'doubledash':'arcade',prompts:$('opt-prompts').checked};
+  const options={layout:$('opt-doubledash').checked?'doubledash':'arcade',prompts:$('opt-prompts').checked,memcard:$('opt-memcard').checked};
   $('options').disabled=true;
   $('run').textContent='Patching'; $('progress').value=0; $('progress').hidden=false; status('Loading patch');
   let active;
-  try { active=new Worker('./worker.mjs?v=4',{type:'module'}); }
+  try { active=new Worker('./worker.mjs?v=6',{type:'module'}); }
   catch { stop();status('This browser couldn’t start the patcher. Try a current desktop browser.',true);return; }
   worker=active;
   active.onerror=()=>{if(worker!==active)return;stop();status('The patcher stopped. Reload the page and try again in a desktop browser.',true);};
@@ -58,10 +60,10 @@ $('patch-form').addEventListener('submit',async e=>{
       else if(data.type==='complete') {
         stop(); $('progress').value=100;
         $('download').href=downloadURL(data.output);
-        const key=options.layout+(options.prompts?'+prompts':'');
+        const key=variantKey(options);
         const expected=key==='arcade'?recipe.output:recipe.outputs[key];
         const receipt={inputSha256:recipe.input.sha256,outputSha256:expected.sha256,outputBytes:data.output.size,
-          options:{controls:options.layout,buttonPrompts:options.prompts},consoleTested:key==='arcade'};
+          options:{controls:options.layout,buttonPrompts:options.prompts,memoryCard:options.memcard},consoleTested:key==='arcade'};
         $('receipt').href=downloadURL(new Blob([JSON.stringify(receipt,null,2)+'\n'],{type:'application/json'}));
         $('result').hidden=false; status('Done.'); $('result').focus();
       }

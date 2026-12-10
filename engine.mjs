@@ -19,7 +19,7 @@ async function decode(part) {
   check(bytes.length===part.bytes && await hashBlob(new Blob([bytes]))===part.sha256,'The patch package failed its checksum. Reload the page.');
   return bytes;
 }
-export const variantKey=({layout='arcade',prompts=false}={})=>layout+(prompts?'+prompts':'');
+export const variantKey=({layout='arcade',prompts=false,memcard=false}={})=>layout+(prompts?'+prompts':'')+(memcard?'+memcard':'');
 function expectedOutput(recipe,options) {
   const key=variantKey(options);
   if(key==='arcade') return recipe.output;
@@ -28,11 +28,13 @@ function expectedOutput(recipe,options) {
 }
 // Build without the final checksum gate. Only tools/variant-hashes.mjs calls this directly.
 export async function buildImage(file,recipe,progress=()=>{},options={}) {
-  const layout=options.layout||'arcade', prompts=!!options.prompts;
+  const layout=options.layout||'arcade', prompts=!!options.prompts, memcard=!!options.memcard;
   check(recipe?.format===1 && recipe.input && recipe.output && Array.isArray(recipe.patches),'The patch package is invalid.');
-  check(layout==='arcade' || recipe.layouts?.[layout],'This controller layout is not in the patch package.');
+  check(!memcard || Array.isArray(recipe.memcard?.patches),'Memory card support is not in the patch package.');
+  const config=memcard?recipe.memcard:recipe;
+  check(layout==='arcade' || config.layouts?.[layout],'This controller layout is not in the patch package.');
   check(!prompts || recipe.prompts?.[layout],'Button prompts are not in the patch package.');
-  const code=layout==='arcade'?recipe:recipe.layouts[layout];
+  const code=layout==='arcade'?config:config.layouts[layout];
   check(file.size===recipe.input.bytes,'Wrong file size. Choose the unmodified USA ISO: 503,316,480 bytes.');
   progress('Checking ISO',0);
   check(await hashBlob(file,n=>progress('Checking ISO',n*44))===recipe.input.sha256,
@@ -64,7 +66,7 @@ export async function buildImage(file,recipe,progress=()=>{},options={}) {
   const offset=(dolSize+31)&~31;
   const dol=new Uint8Array(offset+payloadSize); dol.set(original);
   const imageRows=[], seen=new Set();
-  for(const row of prompts?[...recipe.patches,...recipe.prompts[layout].strings]:recipe.patches) {
+  for(const row of prompts?[...config.patches,...recipe.prompts[layout].strings]:config.patches) {
     check(integer(row.address) && integer(row.original_word) && integer(row.new_word),'A patch value is invalid.');
     const key=`${row.space}:${row.address}`;
     check(!seen.has(key),'The package contains a duplicate patch.'); seen.add(key);
@@ -95,7 +97,7 @@ export async function buildImage(file,recipe,progress=()=>{},options={}) {
   progress('Patching',48);
   let output=new Blob(parts,{type:'application/octet-stream'});
   if(recipe.banner) output=retailContainer(output,
-    new Uint8Array(await output.slice(0x51fc00,0x51fc00+0x4846b).arrayBuffer()),await decode(recipe.banner));
+    new Uint8Array(await output.slice(0x51fc00,0x51fc00+0x4846b).arrayBuffer()),await decode(recipe.banner),{memcard});
   if(prompts) { progress('Drawing button prompts',49); output=await applyPrompts(output,recipe.prompts[layout]); }
   return output;
 }

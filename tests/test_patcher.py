@@ -9,6 +9,7 @@ from unittest.mock import patch as mock_patch
 from test_dolphin_g0 import g0
 from patch import SHIM_BASE, SHIM_BUDGET, LOAD_BASE, add_shim, apply_word
 import patch as patcher
+import prompts as prompt_patch
 
 
 class PatcherTests(unittest.TestCase):
@@ -39,8 +40,15 @@ original_word = 0x03000000
 new_word = 0x01800000
 ''')
             (root / 'patches/m5.toml').write_text('patch = []\n')
-            (root / 'patches/no-card.toml').write_text('patch = []\n')
+            for option, value in (('no-card', 0x22222222), ('memcard', 0x11111111)):
+                (root / f'patches/{option}.toml').write_text(f'''[[patch]]
+space = "image"
+address = 0x440
+original_word = 0
+new_word = {value}
+''')
             for name in ('tools/patch.py', 'tools/inspect_image.py', 'tools/build-shim.sh',
+                         'tools/prompts.py', 'tools/glyphs.py', 'tools/tpl.py',
                          'shim/main.c', 'shim/entry.S', 'shim/loader.S', 'shim/link.ld',
                          'sources.lock.json'):
                 (root / name).write_text('synthetic source\n')
@@ -50,11 +58,47 @@ new_word = 0x01800000
                       'outputs': {p: patcher.digest(root / 'build/shim' / p)
                                   for p in ('shim.bin', 'loader.bin')}}
             record['layout'] = {'data_bytes': 14, 'bss_bytes': 0, 'runtime_bytes': 14}
+            blobs = {'arcade': b'synthetic shim'}
+            for key in ('doubledash', 'memcard', 'doubledash-memcard'):
+                blobs[key] = key.encode()
+                (root / f'build/shim/shim-{key}.bin').write_bytes(blobs[key])
+                (root / f'build/shim/loader-{key}.bin').write_bytes(b'synthetic loader')
+                record[key] = {'outputs': {p: patcher.digest(root / 'build/shim' / p) for p in
+                                          (f'shim-{key}.bin', f'loader-{key}.bin')},
+                               'layout': {'data_bytes': len(blobs[key]), 'bss_bytes': 0,
+                                          'runtime_bytes': len(blobs[key])}}
             (root / 'build/shim/build.json').write_text(json.dumps(record))
             with mock_patch.object(patcher, 'ROOT', root), mock_patch.object(
                     patcher, 'EXPECTED_MD5', hashlib.md5(image).hexdigest()):
                 first = patcher.build(source, root / 'build/first.iso', finalize=False)
                 second = patcher.build(source, root / 'build/second.iso', finalize=False)
+                variants = {}
+                for layout in ('arcade', 'doubledash'):
+                    for prompts in (False, True):
+                        for memcard in (False, True):
+                            with self.subTest(layout=layout, prompts=prompts, memcard=memcard):
+                                key = layout + ('+prompts' if prompts else '') + ('+memcard' if memcard else '')
+                                code = ('doubledash-' if layout == 'doubledash' else '') + 'memcard' if memcard else layout
+                                word = 0xa0a0a0a0 if layout == 'arcade' else 0xd0d0d0d0
+                                rows = [{'space': 'dol', 'address': 0x80003100,
+                                         'original_word': 0, 'new_word': word}]
+                                target = root / 'build' / (key + '.iso')
+                                # Texture rendering has its own parity tests. This
+                                # fixture exercises real patch guards and code
+                                # placement for every option route.
+                                with mock_patch.object(prompt_patch, 'dol_rows', return_value=rows), mock_patch.object(
+                                        prompt_patch, 'apply_to_image', return_value={}):
+                                    result = patcher.build(source, target, layout=layout,
+                                                           prompts=prompts, memcard=memcard, finalize=False)
+                                data = target.read_bytes()
+                                self.assertEqual(struct.unpack_from('>I', data, 0x440)[0],
+                                                 0x11111111 if memcard else 0x22222222)
+                                self.assertEqual(struct.unpack_from('>I', data, 0x3040 + 0x100)[0],
+                                                 word if prompts else 0)
+                                self.assertEqual(data[0x3260:0x3260 + len(blobs[code])], blobs[code])
+                                variants[key] = result['output_sha256']
+                self.assertEqual(len(set(variants.values())), 8)
+                self.assertEqual(source.read_bytes(), image)
                 (root / 'shim/main.c').write_text('changed source\n')
                 with self.assertRaisesRegex(ValueError, 'shim sources changed'):
                     patcher.build(source, root / 'build/stale.iso')

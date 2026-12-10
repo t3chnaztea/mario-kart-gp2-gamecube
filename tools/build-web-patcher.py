@@ -20,6 +20,10 @@ OUTPUTS = {
     'arcade+prompts': {'bytes': 508657664, 'sha256': 'b471f6470b77187cd7a71413ea8fc6abe28e521456c8bf45afa95fac2983f613'},
     'doubledash': {'bytes': 508657664, 'sha256': '2311f1492e7c9d6d79a92c36f61b54a95dd842f092ab0a96969f8197254ffa8b'},
     'doubledash+prompts': {'bytes': 508657664, 'sha256': '3162180de4ffa7d8cf20aa83d8a78df80a8653b4720ea2ebd5bb7ec205f7df1b'},
+    'arcade+memcard': {'bytes': 508657664, 'sha256': '387124c5a3ac6325085f91a575ecd2f74bc7ddfa1843349f3bc918a8d1eb38bf'},
+    'arcade+prompts+memcard': {'bytes': 508657664, 'sha256': '56ae8c2abe1dc625c3b997f742ac7ccf31aacbe472dfbd44fbc97175887a3d0c'},
+    'doubledash+memcard': {'bytes': 508657664, 'sha256': '636d73407a86c04aed024f6a231a6e953e66da6c8ec84a02618d0f145516bcea'},
+    'doubledash+prompts+memcard': {'bytes': 508657664, 'sha256': '90145a574474c941fcdb8068363ef2006ee133b321319fd74f786e167ce1749c'},
 }
 
 
@@ -34,6 +38,7 @@ def stage():
     rows = []
     for milestone in range(1, 6):
         rows += tomllib.loads((ROOT / f'patches/m{milestone}.toml').read_text())['patch']
+    common_rows = list(rows)
     rows += tomllib.loads((ROOT / 'patches/no-card.toml').read_text())['patch']
     recipe = {
         'format': 1,
@@ -56,6 +61,23 @@ def stage():
                         'base64': base64.b64encode(data).decode('ascii')}
     layout['shim']['runtimeBytes'] = dd['layout']['runtime_bytes']
     recipe['layouts'] = {'doubledash': layout}
+    card_variants = {}
+    for key in ('memcard', 'doubledash-memcard'):
+        variant = record.get(key)
+        names = tuple(f'{name}-{key}.bin' for name in ('shim', 'loader'))
+        if not variant or variant['outputs'] != {p: digest(ROOT / 'build/shim' / p) for p in names}:
+            raise ValueError(f'{key} shim missing or changed; run tools/build-shim.sh')
+        code = {}
+        for name, filename in zip(('shim', 'loader'), names):
+            data = (ROOT / 'build/shim' / filename).read_bytes()
+            code[name] = {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(),
+                          'base64': base64.b64encode(data).decode('ascii')}
+        code['shim']['runtimeBytes'] = variant['layout']['runtime_bytes']
+        card_variants[key] = code
+    card_rows = common_rows + tomllib.loads((ROOT / 'patches/memcard.toml').read_text())['patch']
+    recipe['memcard'] = dict(card_variants['memcard'],
+        layouts={'doubledash': card_variants['doubledash-memcard']},
+        patches=[{k: row[k] for k in ('space', 'address', 'original_word', 'new_word')} for row in card_rows])
     import prompts
     recipe['prompts'] = {name: prompts.recipe(name) for name in prompts.LAYOUTS}
     recipe['outputs'] = OUTPUTS

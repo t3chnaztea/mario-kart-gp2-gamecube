@@ -16,7 +16,7 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 main { max-width: 1200px; margin: auto; padding: 0 40px; }
 a { color: var(--purple); text-underline-offset: 4px; }
 a:hover { color: var(--ink); }
-a:focus-visible, button:focus-visible, summary:focus-visible, .result:focus-visible {
+a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible, .result:focus-visible {
   outline: 3px solid var(--yellow);
   outline-offset: 5px;
 }
@@ -94,5 +94,6 @@ footer { display: flex; align-items: center; justify-content: space-between; gap
 .options{border:1px solid #3a3f5c;border-radius:8px;margin:14px 0 0;padding:10px 14px}
 .options legend{padding:0 6px;font-weight:600}
 .options label{display:block;margin:6px 0;cursor:pointer}
-.options label span{display:block;margin-left:26px;opacity:.75;font-size:.9em}
+.options label span{display:block;margin-left:26px;opacity:.75;font-size:.9em;text-wrap:pretty}
 .options .hint{margin:8px 0 0;opacity:.75;font-size:.9em}
+@media (max-width:600px){.options label span,.options .hint{font-size:1rem}}

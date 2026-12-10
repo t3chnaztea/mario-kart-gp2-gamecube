@@ -1,5 +1,8 @@
 // Rebuild the hardware-tested disc layout from the player's own file table.
-export function retailContainer(base, table, banner) {
+export function retailContainer(base, table, banner, {memcard=false}={}) {
+  const location=memcard?Math.ceil(base.size/512)*512:0x1e50fa00;
+  const finalSize=memcard?Math.ceil((location+banner.length)/0x8000)*0x8000:0x1e518000;
+  if(base.size>location || finalSize<location+banner.length) throw new Error('The banner overlaps the executable.');
   const fst = 0x51fc00, count = new DataView(table.buffer).getUint32(8);
   const expanded = new Uint8Array(0x48600);
   const words = new DataView(expanded.buffer);
@@ -29,13 +32,15 @@ export function retailContainer(base, table, banner) {
     offsets.set(name,offset);
   }
   filenames.forEach((name,i)=>entryWords.setUint32(i*12,(entries[i*12]<<24)|offsets.get(name)));
-  entryWords.setUint32(end+4,0x1e50fa00);
+  entryWords.setUint32(end+4,location);
   const compact = new Blob([entries,Uint8Array.from(strings,c=>c.charCodeAt(0))]);
-  const tail = new Uint8Array(0x1e518000-base.size);
+  const tail = new Uint8Array(finalSize-base.size);
   // Retain the earlier container's padding and table prefix at the end of the disc.
-  tail.set(banner.subarray(base.size-0x1e50f800),0);
-  tail.set(expanded.subarray(0,0x1e518000-0x1e511200),0x1e511200-base.size);
-  tail.set(banner,0x1e50fa00-base.size);
+  if(!memcard) {
+    tail.set(banner.subarray(base.size-0x1e50f800),0);
+    tail.set(expanded.subarray(0,0x1e518000-0x1e511200),0x1e511200-base.size);
+  }
+  tail.set(banner,location-base.size);
   return new Blob([base.slice(0,0x428),new Uint8Array([0,4,134,0,0,4,134,0]),
     base.slice(0x430,fst),compact,base.slice(fst+compact.size),tail]);
 }

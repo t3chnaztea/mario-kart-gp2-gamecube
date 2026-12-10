@@ -4,6 +4,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 python3 -m unittest discover -s tests -p 'test_*.py'
 if [[ "${1:-}" == "--quick" && $# == 1 ]]; then
+  node tests/test_web_patcher.mjs
+  node tests/test_web_prompts.mjs
   echo 'PASS: local unit checks (emulator QA skipped)'
   exit 0
 fi

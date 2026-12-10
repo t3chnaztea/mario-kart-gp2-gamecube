@@ -7,9 +7,9 @@ import {hashBlob} from '../web/sha256.mjs';
 const recipe = JSON.parse(await readFile('build/web-patcher/recipe.json', 'utf8'));
 const input = await openAsBlob('private/GGPE02.iso');
 const outputs = {};
-for (const layout of ['arcade', 'doubledash']) for (const prompts of [false, true]) {
-  const key = variantKey({layout, prompts});
-  const image = await buildImage(input, recipe, () => {}, {layout, prompts});
+for (const layout of ['arcade', 'doubledash']) for (const prompts of [false, true]) for (const memcard of [false, true]) {
+  const key = variantKey({layout, prompts, memcard});
+  const image = await buildImage(input, recipe, () => {}, {layout, prompts, memcard});
   outputs[key] = {bytes: image.size, sha256: await hashBlob(image)};
   console.log(key, image.size, outputs[key].sha256);
 }

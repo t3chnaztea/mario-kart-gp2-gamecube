@@ -169,11 +169,13 @@ def build(image, output, di_selftest=False, fault_test=None, *, layout='arcade',
             dst.seek(row['address'])
             dst.write(struct.pack('>I', row['new_word']))
     prompt_files = None
-    if prompts:
-        prompt_files = prompt_patch.apply_to_image(temporary, controller_layout)
     if finalize and not (di_selftest or fault_test):
         from retail_container import finalize as finalize_container
         finalize_container(temporary, memcard=memcard)
+    # Match the browser order. The legacy container retains an unedited FST
+    # prefix in its padding, so drawing prompts before finalizing changes it.
+    if prompts:
+        prompt_files = prompt_patch.apply_to_image(temporary, controller_layout)
     temporary.replace(output)
     result = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True)
     sources = ['tools/patch.py', 'tools/inspect_image.py', 'tools/build-shim.sh', 'sources.lock.json']

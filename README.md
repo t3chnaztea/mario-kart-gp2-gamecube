@@ -104,7 +104,7 @@ and image SHA-256. If the fault panel appears, photograph the whole screen.
 
 ## Patcher options
 
-The Easy Patcher has two options. Both are off by default, and with both off
+The patcher has three options. All are off by default. With all options off,
 you get the hardware-tested disc.
 
 - **Double Dash controls.** A for gas, B to brake and cancel, X or Y for items,
@@ -113,21 +113,32 @@ you get the hardware-tested disc.
   menu footers and the item screen show GameCube buttons instead of the pedal,
   wheel and item button. The camera step says there's no camera on GameCube.
   The prompts match whichever controls you picked.
+- **Memory card support (beta).** Saves one player profile, settings and named
+  time attack records in one 11-block file. Insert the card before the game
+  starts. Slot A takes priority; slot B is used if A has no usable card.
+  Without a usable card, progress stays in RAM until power-off.
 
 I drew the buttons and lettering myself, in code. The patcher edits only the
 prompt areas of your own dump's textures. Everything else stays byte for byte.
 
-Each option set has its own checksum, and the patcher checks it. I've raced all
-three option builds in Dolphin at 24 MiB. I haven't tested them on a GameCube
-yet. [Where every prompt lives](docs/button-prompts.md).
+Each option set has its own checksum, and the patcher checks it. I've checked
+all eight option sets in Dolphin at 24 MiB. I haven't tested any option build on a
+GameCube yet. Official Nintendo cards need to be inserted before Swiss starts
+the game. The card option still uses the game's arcade card and printing
+screens. Its test-menu card checks use the software card.
+[Button prompts](docs/button-prompts.md) · [Memory cards and console checks](docs/memory-cards.md).
 
 From source, add the options to the last step:
 
 ```sh
 node tools/build-release.mjs --prompts               # button prompts
 node tools/build-release.mjs --doubledash            # Double Dash controls
-node tools/build-release.mjs --doubledash --prompts  # both
+node tools/build-release.mjs --doubledash --prompts  # controls and prompts
+node tools/build-release.mjs --memcard               # memory card support (beta)
 ```
+
+The Python patcher supports the same options with `--memcard`, `--prompts` and
+`--layout doubledash`. Options can be combined.
 
 ## What I've tested
 
@@ -144,8 +155,15 @@ These are local results from Dolphin 2609b on December 5, 2026.
 | Cold memory initialization and warm restart | Passed; backup RAM survives the warm restart |
 | Two compiler builds and two complete images | Byte-identical |
 | Browser patcher | Downloaded ISO matches the tested build |
-| Local unit tests | 43 passed |
+| Local unit tests | 136 passed |
 | Retail GameCube | Single-player race and throttle confirmed on DOL-001 with CubeODE |
+
+On December 9, I checked the memory card beta in Dolphin 2609b at 24 MiB.
+Cold saves and loads, sound volume, named time attack records and corruption
+recovery passed. A 30-minute attract check made two backup commits from eight
+game backup writes. The 136 Python tests pass. Python and the browser produce
+identical bytes for all eight option sets. Memory card hardware checks are
+still open. [Beta test details](docs/memory-cards.md).
 
 I compare the original and the port with the same controller program. It steers
 from each run's observed kart position through normal pad inputs. Menu
@@ -188,8 +206,10 @@ that link and reads one controller. A second pad won't add another player.
 Multiplayer would need the cabinet networking ported, with a separate GameCube
 for each player.
 
-**Persistent saves.** Backup RAM survives a warm restart, but it doesn't survive
-power-off. There's no magnetic card, memory-card save or camera support yet.
+**Memory card hardware checks.** The optional beta saves in Dolphin. I haven't
+tested its memory card reads or writes on a GameCube yet.
+
+**Camera.** There's no camera support.
 
 **Broader coverage.** The CRT footage shows Pac Mountain, the first round of the Pac-Mile Cup. Other cups,
 characters and modes still need checks. Only the USA build is supported.

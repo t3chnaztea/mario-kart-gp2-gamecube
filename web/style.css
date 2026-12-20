@@ -97,3 +97,12 @@ footer { display: flex; align-items: center; justify-content: space-between; gap
 .options label span{display:block;margin-left:26px;opacity:.75;font-size:.9em;text-wrap:pretty}
 .options .hint{margin:8px 0 0;opacity:.75;font-size:.9em}
 @media (max-width:600px){.options label span,.options .hint{font-size:1rem}}
+.options .default{margin:4px 0 8px;font-weight:600;color:var(--yellow)}
+.options .tag{font-style:normal;font-size:.75em;border:1px solid var(--line);border-radius:3px;padding:0 5px;margin-left:4px;color:var(--muted);white-space:nowrap}
+.patcher-error{margin-top:16px;padding:14px 16px;border:1px solid var(--pink);border-radius:6px;background:#2a1b26}
+.patcher-error.patcher-warning{border-color:var(--yellow);background:#2a2418}
+#notice.patcher-error{margin-top:0;margin-bottom:16px}
+.patcher-error strong{display:block;color:var(--ink)}
+.patcher-error p{margin-top:6px;color:var(--muted)}
+.patcher-error .patcher-diagnostic{display:inline-block;padding:4px 6px;background:var(--bg);border-radius:3px;color:var(--ink)}
+.patcher-error button{min-height:36px;padding:4px 14px;font-size:14px}

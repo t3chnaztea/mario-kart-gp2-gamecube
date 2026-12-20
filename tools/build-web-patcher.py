@@ -91,7 +91,7 @@ def stage():
     site = ROOT / 'build/web-patcher'
     site.mkdir(parents=True, exist_ok=True)
     for name in ('index.html', 'style.css', 'favicon.svg', 'app.mjs', 'worker.mjs', 'container.mjs', 'engine.mjs', 'sha256.mjs',
-                 'prompts.mjs', 'vendor/pako.esm.mjs', 'vendor/pako-LICENSE'):
+                 'prompts.mjs', 'diagnose.mjs', 'patcher-errors.js', 'vendor/pako.esm.mjs', 'vendor/pako-LICENSE'):
         (site / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / 'web' / name, site / name)
     shutil.copyfile(ROOT / 'docs/media/banner.svg', site / 'banner.svg')

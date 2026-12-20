@@ -33,5 +33,14 @@ node tests/test_web_patcher.mjs
 node tests/test_web_patcher.mjs --integration
 ```
 
+Bad-input errors come from the shared catalog in `patcher-errors.js` (a vendored
+copy; don't edit it here). `diagnose.mjs` configures it from `recipe.json` and
+adds this repo's rules. These run every error case through the page's real path:
+
+```sh
+node web/patcher-errors.test.js
+node tests/test_web_errors.mjs
+```
+
 Before publishing a staged site, review its exact player-facing text. Only the project-built shim and loader may be bundled. No game data, GitHub
 Actions or automatic deployment scripts.

@@ -217,6 +217,36 @@ tested its memory card reads or writes on a GameCube yet.
 **Broader coverage.** The CRT footage shows Pac Mountain, the first round of the Pac-Mile Cup. Other cups,
 characters and modes still need checks. Only the USA build is supported.
 
+## Troubleshooting
+
+The patcher checks your file before it patches anything. Each error links to its row here.
+
+| Error | Fix |
+|---|---|
+| <a id="empty-file"></a>That file is empty | The copy didn't finish. Copy it again. |
+| <a id="archive"></a>That's a ZIP/7z/RAR archive | Extract it, then pick the `.iso` inside. |
+| <a id="compressed-image"></a>That's an RVZ/GCZ/WIA/CISO/WBFS | Convert it back to a plain ISO. In Dolphin: right-click, Convert File, ISO, no scrubbing. |
+| <a id="trimmed-image"></a>That's an NKit image | Restore it with NKit ConvertToISO. |
+| <a id="wrong-file"></a>Not a GameCube disc image | Pick the one `.iso` or `.gcm` file, not a web page or a CUE sheet. |
+| <a id="too-small"></a>Smaller than the clean dump | It's trimmed, compressed or incomplete. The supported dump is 503,316,480 bytes. |
+| <a id="too-large"></a>Bigger than the clean dump | A full-size 1.4 GB GameCube image or another format won't work. The supported dump is 503,316,480 bytes. |
+| <a id="already-patched"></a>Already patched | Use it directly. To change options, patch your clean original again. |
+| <a id="wrong-game"></a>Header says another game | Wrong disc. The supported dump has `GGPE02` in its header. |
+| <a id="checksum-mismatch"></a>Right size, wrong checksum | Bad dump, a modified file or the Japanese build. The Japanese build won't work. You need MD5 `70f261a2f10d00c7d77b4fd13307843a`. |
+| <a id="beta-options"></a>Beta options are on | Every option is tested in Dolphin only. For a GameCube, leave them all off. |
+| <a id="out-of-memory"></a>Ran out of memory | Close other tabs. Use desktop Chrome or Firefox. |
+| <a id="mobile-browser"></a>Phone or tablet | Use a computer. |
+| <a id="browser-unsupported"></a>Browser can't run the patcher | Use desktop Chrome or Firefox. |
+| <a id="file-unreadable"></a>Lost access to the file | Copy it to a local folder, reload, pick it again. |
+| <a id="unexpected"></a>Something went wrong | Copy the diagnostic line and open an issue with it. |
+| Won't boot in Swiss | Patch again with every option off. That's the console-tested build. See [Try it on a GameCube](#try-it-on-a-gamecube). |
+
+Run the patcher's checks with synthetic files, no game data:
+
+```sh
+node web/patcher-errors.test.js && node tests/test_web_errors.mjs && node tests/test_web_patcher.mjs
+```
+
 ## Credits and source
 
 crediar, FIX94 and the Nintendont contributors worked out the board emulation

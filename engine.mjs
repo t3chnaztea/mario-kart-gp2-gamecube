@@ -37,8 +37,10 @@ export async function buildImage(file,recipe,progress=()=>{},options={}) {
   const code=layout==='arcade'?config:config.layouts[layout];
   check(file.size===recipe.input.bytes,'Wrong file size. Choose the unmodified USA ISO: 503,316,480 bytes.');
   progress('Checking ISO',0);
-  check(await hashBlob(file,n=>progress('Checking ISO',n*44))===recipe.input.sha256,
-    'This isn’t the supported USA dump. Its checksum doesn’t match. Use the original ISO, not a compressed or already patched image.');
+  const inputSha256=await hashBlob(file,n=>progress('Checking ISO',n*44));
+  // The page uses error.sha256 to explain the mismatch (already patched, other dump).
+  if(inputSha256!==recipe.input.sha256) throw Object.assign(new Error(
+    'This isn’t the supported USA dump. Its checksum doesn’t match. Use the original ISO, not a compressed or already patched image.'),{sha256:inputSha256});
   const header=new Uint8Array(await file.slice(0,0x2440).arrayBuffer());
   check(header.length===0x2440 && word(header,0x1c)===0xc2339f3d,'The GameCube disc header is invalid.');
   const oldOffset=word(header,0x420);

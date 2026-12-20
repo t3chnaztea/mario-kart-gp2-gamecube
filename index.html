@@ -6,9 +6,9 @@
   <meta name="description" content="Mario Kart Arcade GP 2 for GameCube. Patch your USA disc image in the browser.">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <title>Mario Kart Arcade GP 2 for GameCube | Patcher</title>
-  <link rel="stylesheet" href="style.css?v=6">
+  <link rel="stylesheet" href="style.css?v=7">
   <link rel="icon" type="image/svg+xml" href="favicon.svg">
-  <script type="module" src="app.mjs?v=6"></script>
+  <script type="module" src="app.mjs?v=7"></script>
 </head>
 <body>
 <main>
@@ -18,6 +18,7 @@
     <h1 id="title">Browser patcher</h1>
     <p>I've had success porting <a href="https://github.com/t3chnaztea/snatcher-saturn">Snatcher</a> and <a href="https://github.com/t3chnaztea/sonic-cd-saturn">Sonic CD</a> to Sega Saturn. GP2 is my first Nintendo game. I grew up loving Mario Kart but missed GP in arcades. This is my chance.</p>
   </section>
+  <div id="notice" hidden></div>
   <form id="patch-form" aria-label="Patch your ISO">
     <div class="file-row">
       <input type="file" id="image" accept=".iso,.gcm" hidden>
@@ -27,13 +28,16 @@
     </div>
     <fieldset class="options" id="options">
       <legend>Options</legend>
-      <label><input type="checkbox" id="opt-doubledash" autocomplete="off"> Double Dash controls <span>A gas, B brake, X or Y items</span></label>
-      <label><input type="checkbox" id="opt-prompts" autocomplete="off"> GameCube button prompts <span>Replaces pedal, wheel and camera prompts</span></label>
-      <label><input type="checkbox" id="opt-memcard" autocomplete="off"> Memory card support (beta) <span>One profile, settings and time attack records. Insert a card with 11 free blocks before boot. Dolphin tested, not console tested.</span></label>
-      <p class="hint">Leave all options off for the hardware-tested build.</p>
+      <p class="default">All off is the default. That's the build tested on a real GameCube.</p>
+      <label><input type="checkbox" id="opt-doubledash" autocomplete="off"> Double Dash controls <em class="tag">Dolphin only</em> <span>A gas, B brake, X or Y items</span></label>
+      <label><input type="checkbox" id="opt-prompts" autocomplete="off"> GameCube button prompts <em class="tag">Dolphin only</em> <span>Replaces pedal, wheel and camera prompts</span></label>
+      <label><input type="checkbox" id="opt-memcard" autocomplete="off"> Memory card support (beta) <em class="tag">Dolphin only</em> <span>One profile, settings and time attack records. Insert a card with 11 free blocks before boot.</span></label>
+      <p class="hint">Options are tested in Dolphin, not on a console yet. Booting on hardware with Swiss? Leave them off.</p>
     </fieldset>
+    <div id="beta" hidden></div>
     <progress id="progress" max="100" value="0" aria-label="Patch progress" hidden></progress>
     <p id="status" role="status" aria-live="polite" hidden></p>
+    <div id="error" hidden></div>
     <div class="result" id="result" hidden tabindex="-1" role="region" aria-label="Patched ISO"><a id="download" class="button" download="gp2-gc.iso">Download ISO</a><a id="receipt" download="gp2-gc-receipt.json">Checksum</a></div>
   </form>
   <noscript><p>JavaScript is required.</p></noscript>

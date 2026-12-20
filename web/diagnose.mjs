@@ -8,11 +8,11 @@ export const HEAD_BYTES=0x10000;
 const REPO='t3chnaztea/mario-kart-gp2-gamecube';
 export const TROUBLESHOOTING=`https://github.com/${REPO}/blob/main/README.md`;
 const RELEASE='Mario Kart Arcade GP 2 (USA, GGPE02)';
-// The input is a decrypted Triforce NAND image, not a disc dump. People compare it by MD5, so the
-// catalog quotes size, MD5 and CRC32. SHA-1 (fa4649e89171062ebd987425e48f2b4821276819) is left out
-// on purpose: the catalog would quote it in place of the MD5.
+// The input is a decrypted Triforce NAND image, not a disc dump. People compare it by MD5, so
+// messages quote size, MD5 and CRC32 (quoteHash), with SHA-1 kept for matching.
 const ACCEPTED_LABEL='Mario Kart Arcade GP 2 (GGPE02) 480 MiB image';
-const PINNED_SHA256='a7aba11a4fcb8c03dd3dcc529c07184a6bffe04201c958f3b388fed6bcfc642f', PINNED_CRC32='52adc357';
+const PINNED_SHA256='a7aba11a4fcb8c03dd3dcc529c07184a6bffe04201c958f3b388fed6bcfc642f';
+const PINNED_EXTRA={sha1:'fa4649e89171062ebd987425e48f2b4821276819',crc32:'52adc357'};
 // Every option build is checked in Dolphin only. The all-off build is the one tested on a GameCube.
 export const OPTION_LABELS={layout:'Double Dash controls',prompts:'GameCube button prompts',memcard:'Memory card support'};
 
@@ -38,7 +38,7 @@ export function configureFromRecipe(recipe) {
   return P.configure({project:'mario-kart-gp2-gamecube',version:VERSION,repo:REPO,troubleshootingUrl:TROUBLESHOOTING,
     release:RELEASE,redump:null,
     accepted:[{label:ACCEPTED_LABEL,bytes:recipe.input.bytes,md5:recipe.input.md5,sha256:recipe.input.sha256,
-      ...(recipe.input.sha256===PINNED_SHA256?{crc32:PINNED_CRC32}:{})}],
+      ...(recipe.input.sha256===PINNED_SHA256?PINNED_EXTRA:{})}],quoteHash:'md5',
     patched,known:[],headerIds:['GGPE02'],extensions:['iso','gcm']});
 }
 

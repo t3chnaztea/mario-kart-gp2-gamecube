@@ -36,7 +36,7 @@ assert.equal(cfg.patched.length,8,'default build plus seven option builds');
 assert.deepEqual(cfg.headerIds,['GGPE02']);
 assert.equal(cfg.redump,null);
 assert.equal(cfg.accepted[0].crc32,'52adc357');
-assert.equal(cfg.accepted[0].sha1,undefined,'no SHA-1, so the text quotes the MD5');
+assert.equal(cfg.accepted[0].sha1,'fa4649e89171062ebd987425e48f2b4821276819');
 assert.equal(cfg.accepted[0].label,'Mario Kart Arcade GP 2 (GGPE02) 480 MiB image');
 {const e=D.check({name:'gp2.iso',size:503316480,head:(()=>{const b=new Uint8Array(0x10000);b.set([71,71,80,69,48,50]);new DataView(b.buffer).setUint32(0x1c,0xc2339f3d);return b;})(),sha256:'2'.repeat(64)});
  assert.equal(e.code,'CHECKSUM_MISMATCH');
@@ -106,7 +106,7 @@ msg=await run(file,recipe);
 assert.equal(msg.type,'error'); assert.equal(msg.sha256,undefined);
 e=D.fromWorkerError(msg,file,source);
 assert.equal(e.code,'UNEXPECTED'); assert.match(e.detail,/bug on my end/);
-assert.match(e.diagnostic,/^mario-kart-gp2-gamecube web-7 \| catalog 1\.0\.0 \| .* \| size 65536 \| err Error: /);
+assert.match(e.diagnostic,/^mario-kart-gp2-gamecube web-7 \| catalog 1\.1\.0 \| .* \| size 65536 \| err Error: /);
 assert.ok(!/\bat .*:\d+:\d+/.test(e.diagnostic),'no stack trace');
 assert.match(D.fromException(new Error('x')).diagnostic,/err Error: x/);
 // Out of memory inside the worker.

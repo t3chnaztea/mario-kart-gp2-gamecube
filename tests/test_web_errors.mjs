@@ -35,6 +35,12 @@ assert.equal(cfg.accepted[0].bytes,503316480);
 assert.equal(cfg.patched.length,8,'default build plus seven option builds');
 assert.deepEqual(cfg.headerIds,['GGPE02']);
 assert.equal(cfg.redump,null);
+assert.equal(cfg.accepted[0].crc32,'52adc357');
+assert.equal(cfg.accepted[0].sha1,undefined,'no SHA-1, so the text quotes the MD5');
+assert.equal(cfg.accepted[0].label,'Mario Kart Arcade GP 2 (GGPE02) 480 MiB image');
+{const e=D.check({name:'gp2.iso',size:503316480,head:(()=>{const b=new Uint8Array(0x10000);b.set([71,71,80,69,48,50]);new DataView(b.buffer).setUint32(0x1c,0xc2339f3d);return b;})(),sha256:'2'.repeat(64)});
+ assert.equal(e.code,'CHECKSUM_MISMATCH');
+ assert.match(e.detail,/480 MiB image: 503,316,480 bytes, MD5 70f261a2f10d00c7d77b4fd13307843a, CRC32 52adc357/);}
 
 // A fake File: the real size, but only the first bytes exist. Sizes above 2 GiB are not needed.
 const fake=(name,size,bytes)=>({name,size,slice:(a,b)=>new Blob([bytes.subarray(a,Math.min(b,bytes.length))])});
@@ -131,6 +137,6 @@ assert.ok(!/opt-[a-z]+" checked/.test(html),'options default off');
 assert.ok(!/Wrong image size/.test(app),'old vague message removed');
 const text=JSON.stringify([cases,app,html,await readFile(new URL('../web/diagnose.mjs',import.meta.url),'utf8')]);
 assert.ok(!/[\u2013\u2014]/.test(text),'no en or em dashes');
-assert.ok(!/Redump/.test(text),'no Redump wording yet');
+assert.ok(!/Re[d]ump/.test(text),'no disc-database wording: this input is a NAND image');
 assert.ok(!/archive\.org|vimm|myrient|download (the|a) (game|rom|iso)/i.test(text),'no game sources');
 console.log('PASS: page uses the diagnosis path; options default off');
